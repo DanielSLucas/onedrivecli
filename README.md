@@ -1,3 +1,109 @@
 # onedrivecli
 
-`onedrivecli` is an unofficial command-line client for personal OneDrive, a sibling of [teamscli](https://github.com/DanielSLucas/teamscli). Work in progress.
+`onedrivecli` is an unofficial command-line client for personal OneDrive, a sibling of [teamscli](https://github.com/DanielSLucas/teamscli). It lets people and agents browse, search, transfer, organize and share files from the terminal, and mirror the file list to a local SQLite database for offline search. It uses the documented Microsoft Graph API.
+
+Sign-in uses a device code. You complete the sign-in in a browser; the CLI does not ask for your password or open a browser for you. No app registration is needed.
+
+## Requirements and installation
+
+Node.js 24 or newer is required. `onedrivecli` is not published to npm; install it from source and link it globally:
+
+```sh
+git clone https://github.com/DanielSLucas/onedrivecli.git
+cd onedrivecli
+npm install
+npm run build
+npm link
+onedrivecli --help
+```
+
+To update, run `git pull && npm run build` in the clone. To uninstall, run `npm unlink --global onedrivecli`.
+
+For development, a link to the source needs no build: `ln -s "$PWD/src/main.ts" ~/.local/bin/onedrivecli`.
+
+## Quick start
+
+```sh
+onedrivecli auth
+onedrivecli ls
+onedrivecli tree /Documents --depth 2
+onedrivecli search "quarterly report"
+onedrivecli download /Documents/report.pdf --out ./report.pdf
+```
+
+`auth` prints a device code and sign-in URL to stderr. Complete sign-in in a browser, then the CLI saves the refresh token in the selected system secret store.
+
+These change your OneDrive:
+
+```sh
+onedrivecli mkdir /Projects/2026 --parents
+onedrivecli upload ./video.mp4 /Projects/2026/       # large files resume: repeat the command
+onedrivecli mv /Projects/2026/video.mp4 /Projects/2026/intro.mp4
+onedrivecli links create /Projects/2026/intro.mp4    # anyone with the link can view
+onedrivecli rm /Projects/2026/intro.mp4 --yes        # to the recycle bin
+```
+
+Nothing is overwritten by default: a name that is taken is a `conflict` error (exit code 9).
+
+## Naming an item
+
+Commands take any of these where they ask for an item or folder:
+
+| Form | Example |
+|---|---|
+| Path | `/Documents/report.pdf`; quote names with spaces |
+| Id | `id:ITEM`, or `id:DRIVE/ITEM` for an item in someone else's drive; listings print it |
+| Sharing link | `https://1drv.ms/…` |
+
+## Offline search and continuous sync
+
+```sh
+onedrivecli sync                      # the whole drive, or --folder /Documents
+onedrivecli search report --offline
+onedrivecli --events sync --follow    # one JSON line per change
+```
+
+`sync` stores names, sizes, dates and links, never file contents. After the first run it asks OneDrive only for what changed.
+
+## Local data and accounts
+
+Each account has its own directory and SQLite database at `~/.onedrivecli/accounts/<account>/onedrive.db` by default. File names are stored in plain text in that database. Use a separate account name for another OneDrive:
+
+```sh
+onedrivecli accounts add family
+onedrivecli --account family auth
+onedrivecli --account family ls
+```
+
+`--account` selects the account for a command. `accounts use <name>` changes the default account. See the [command reference](docs/commands.md) for storage paths and all options.
+
+## Structured output
+
+- [`--json`](docs/agents.md#json-output) returns one JSON envelope for scripts and agents.
+- [`--events`](docs/events.md) streams versioned NDJSON events from `sync`.
+- [`--read-only`](docs/agents.md#read-only-access) refuses commands that change local or remote data.
+
+See [using onedrivecli with agents](docs/agents.md) for safe access patterns.
+
+## Validation status
+
+| Area | Current status |
+|---|---|
+| Device-code request | Validated live on 2026-12-26: Microsoft issues a code for the default client on personal accounts. |
+| Sign-in completion, token renewal and every OneDrive operation | Implemented from the Microsoft Graph documentation and covered by tests against a simulated drive. Pending live validation. |
+| `recent` and `shared list` | Microsoft has deprecated both lists and announced that they stop returning data after November 2026. `recent --offline` and sharing links are the alternatives. |
+| CLI output contracts (`--json`, `--events`, `--read-only`) | Implemented and covered by local tests with synthetic data. |
+
+## Risks and limitations
+
+- This is an unofficial tool and is not affiliated with Microsoft.
+- Personal Microsoft accounts only. OneDrive for Business and SharePoint are outside the project scope.
+- Sign-in uses a public client that belongs to Microsoft, the one of its Graph command-line tools. Microsoft can restrict it; [`ONEDRIVECLI_CLIENT_ID`](docs/authentication.md#using-your-own-application) selects your own application.
+- The saved login gives access to all files of the account. Protect the machine accordingly, and prefer `--read-only` for agents.
+- An anonymous sharing link works for anyone who has it, until it is removed with `permissions remove`.
+- The local database stores file names in plain text.
+- There is no continuous integration yet; running check, tests and `verify:pack` on GitHub Actions is the next step.
+
+## License
+
+[MIT](LICENSE)
