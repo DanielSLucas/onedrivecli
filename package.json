@@ -1,0 +1,34 @@
+{
+  "name": "onedrivecli",
+  "version": "0.0.0",
+  "description": "Personal OneDrive from the terminal: browse, transfer, share and mirror file metadata to SQLite.",
+  "license": "MIT",
+  "type": "module",
+  "bin": {
+    "onedrivecli": "dist/main.js"
+  },
+  "files": [
+    "dist",
+    "LICENSE",
+    "README.md"
+  ],
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "check": "tsc --noEmit",
+    "test": "node --test \"tests/**/*.test.ts\"",
+    "build": "node scripts/build.mjs",
+    "verify:pack": "node scripts/verify-pack.mjs",
+    "prepack": "npm run build",
+    "prepublishOnly": "npm run check && npm test && npm run build"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/DanielSLucas/onedrivecli.git"
+  },
+  "devDependencies": {
+    "@types/node": "^24.19.2",
+    "typescript": "^7.0.2"
+  }
+}

@@ -1,0 +1,129 @@
+import { CliError, EXIT_CODES, type ErrorCode } from '../errors.ts';
+import type { DriveItem } from '../models.ts';
+
+/**
+ * `--json` contract: stdout gets exactly one JSON document.
+ *   success: {"ok":true,"data":<result>}
+ *   failure: {"ok":false,"error":{"code":"not_found","message":"…","details":null}}
+ */
+export function jsonSuccess(data: unknown): string {
+  return JSON.stringify({ ok: true, data: data ?? null });
+}
+
+export function jsonFailure(code: ErrorCode, message: string, details: unknown): string {
+  return JSON.stringify({ ok: false, error: { code, message, details } });
+}
+
+/**
+ * `--events` contract: one JSON object per line on stdout.
+ *   {"v":1,"type":"sync.progress","at":"2026-10-27T12:00:00.000Z","data":{…}}
+ * `v` changes only on breaking changes to the envelope or to an event's data.
+ */
+export function eventLine(type: string, data: unknown, at: Date): string {
+  return JSON.stringify({ v: 1, type, at: at.toISOString(), data });
+}
+
+/** Default human rendering when a command has no `render`. */
+export function renderHuman(result: unknown): string {
+  if (result === undefined || result === null) return '';
+  if (typeof result === 'string') return result;
+  if (Array.isArray(result)) {
+    if (result.every(isRecord)) return table(result);
+    return result.map(String).join('\n');
+  }
+  if (isRecord(result)) {
+    const width = Math.max(0, ...Object.keys(result).map((key) => key.length));
+    return Object.entries(result)
+      .map(([key, value]) => `${key.padEnd(width)}  ${cell(value, key)}`)
+      .join('\n');
+  }
+  return String(result);
+}
+
+/** Aligned text table. `columns` defaults to the keys of the first row. */
+export function table(rows: Record<string, unknown>[], columns?: string[]): string {
+  if (rows.length === 0) return '';
+  const keys = columns ?? Object.keys(rows[0] ?? {});
+  const lines = [keys, ...rows.map((row) => keys.map((key) => cell(row[key], key)))];
+  const widths = keys.map((_, i) => Math.max(...lines.map((line) => (line[i] ?? '').length)));
+  return lines
+    .map((line) => line.map((value, i) => value.padEnd(widths[i] ?? 0)).join('  ').trimEnd())
+    .join('\n');
+}
+
+/** Formats an ISO timestamp in the process timezone, or in `tz` when supplied. */
+export function formatTime(iso: string, tz?: string): string {
+  if (!isIsoTimestamp(iso)) return iso;
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: tz,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    hourCycle: 'h23',
+  }).formatToParts(new Date(iso));
+  const values = Object.fromEntries(parts.map(({ type, value }) => [type, value]));
+  return `${values.year}-${values.month}-${values.day} ${values.hour}:${values.minute}`;
+}
+
+/** `1.5 MB`, in powers of 1024 like the OneDrive web page; `-` when unknown. */
+export function formatBytes(bytes: number | null): string {
+  if (bytes === null) return '-';
+  const units = ['B', 'KB', 'MB', 'GB', 'TB'];
+  let value = bytes;
+  let unit = 0;
+  while (value >= 1024 && unit < units.length - 1) {
+    value /= 1024;
+    unit++;
+  }
+  return `${unit === 0 ? value : value.toFixed(1)} ${units[unit]}`;
+}
+
+/** One line per item: size, time, name and the id other commands accept. */
+export function renderItems(items: DriveItem[]): string {
+  if (items.length === 0) return 'No items.';
+  return table(items.map((item) => ({ size: item.kind === 'folder' ? '-' : formatBytes(item.size), modifiedAt: item.modifiedAt, name: displayName(item), id: itemId(item) })));
+}
+
+/** Like `renderItems`, with the full path where OneDrive gives one. */
+export function renderItemPaths(items: DriveItem[]): string {
+  return renderItems(items.map((item) => ({ ...item, name: item.path ?? item.name })));
+}
+
+export function renderItem({ remote, ...item }: DriveItem): string {
+  return renderHuman({ ...item, size: formatBytes(item.size), id: `id:${item.id}`, ...(remote ? { remote: `id:${remote.driveId}/${remote.id}` } : {}) });
+}
+
+/** Folders end in `/`. */
+export function displayName({ name, kind }: DriveItem): string {
+  return kind === 'folder' && !name.endsWith('/') ? `${name}/` : name;
+}
+
+function itemId({ id, remote }: DriveItem): string {
+  return remote ? `id:${remote.driveId}/${remote.id}` : `id:${id}`;
+}
+
+/** Maps any thrown value to what the CLI prints and the exit code. */
+export function describeError(error: unknown): { code: ErrorCode; message: string; details: unknown; exitCode: number } {
+  if (error instanceof CliError) {
+    return { code: error.code, message: error.message, details: error.details, exitCode: EXIT_CODES[error.code] };
+  }
+  return { code: 'internal', message: 'Unexpected error; rerun with ONEDRIVECLI_DEBUG=1 for details.', details: null, exitCode: EXIT_CODES.internal };
+}
+
+function cell(value: unknown, key?: string): string {
+  if (value === null || value === undefined) return '-';
+  if (key?.endsWith('At') && typeof value === 'string' && isIsoTimestamp(value)) return formatTime(value);
+  if (typeof value === 'object') return JSON.stringify(value);
+  return String(value).replace(/\s+/g, ' ');
+}
+
+function isIsoTimestamp(value: string): boolean {
+  return /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:\d{2})$/.test(value)
+    && Number.isFinite(Date.parse(value));
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
