@@ -1,16 +1,16 @@
 import { CliError } from '../../errors.ts';
-import { requireFolder, restoreItem } from '../../graph/changes.ts';
+import { requireFolder, restoreItem } from '../../onedrive/changes.ts';
 import type { DriveItem } from '../../models.ts';
 import type { Command } from '../command.ts';
 import { argument, text } from '../input.ts';
 import { renderItem } from '../output.ts';
-import { graphClient } from '../session.ts';
+import { oneDriveClient } from '../session.ts';
 
 const command: Command<DriveItem> = {
   name: 'restore',
   summary: 'Bring an item back from the recycle bin',
   usage: '<id> [--to FOLDER] [--name NAME]',
-  arguments: '<id>  Item id, as shown by "rm"; Graph cannot list the recycle bin',
+  arguments: '<id>  Item id, as shown by "rm"',
   options: { to: { type: 'string' }, name: { type: 'string' } },
   optionHelp: {
     to: { valueName: 'FOLDER', description: 'Restore into this folder instead of the original one.' },
@@ -23,7 +23,7 @@ const command: Command<DriveItem> = {
     if (id === '' || id.includes('/')) throw new CliError('usage', 'A removed item has no path: pass its id, as shown by "rm".');
     const to = text(input, 'to');
     const name = text(input, 'name');
-    const client = graphClient(ctx);
+    const client = oneDriveClient(ctx);
     return restoreItem(client, id, { ...(to ? { folder: await requireFolder(client, to) } : {}), ...(name ? { name } : {}) });
   },
   render: renderItem,

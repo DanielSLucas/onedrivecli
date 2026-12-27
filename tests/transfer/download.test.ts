@@ -5,7 +5,7 @@ import { once } from 'node:events';
 import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { createGraphClient } from '../../src/graph/client.ts';
+import { createOneDriveClient } from '../../src/onedrive/client.ts';
 import { downloadFile, safeName } from '../../src/transfer/download.ts';
 import { fakeSession } from '../helpers/fake-fetch.ts';
 
@@ -13,11 +13,11 @@ function setup(t: TestContext, body: () => BodyInit | null) {
   const dir = mkdtempSync(join(tmpdir(), 'onedrivecli-download-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const calls: { url: string; auth: string | null; signal: AbortSignal }[] = [];
-  const client = createGraphClient({
+  const client = createOneDriveClient({
     session: fakeSession(),
     fetch: (async (input, init) => {
       calls.push({ url: String(input), auth: new Headers(init?.headers).get('authorization'), signal: init!.signal! });
-      return String(input).startsWith('https://graph.') ? new Response(null, { status: 302, headers: { location: 'https://dl.example.test/x?tempauth=secret' } }) : new Response(body());
+      return String(input).startsWith('https://my.microsoftpersonalcontent.com/') ? new Response(null, { status: 302, headers: { location: 'https://dl.example.test/x?tempauth=secret' } }) : new Response(body());
     }) as typeof fetch,
   });
   return { dir, path: join(dir, 'f.txt'), client, calls };
@@ -25,7 +25,7 @@ function setup(t: TestContext, body: () => BodyInit | null) {
 
 test('follows the download link without the token', async (t) => {
   const { path, client, calls } = setup(t, () => 'hello');
-  assert.deepEqual(await downloadFile(client, '/me/drive/items/1/content', path, { overwrite: false, size: 5 }), { path, bytes: 5 });
+  assert.deepEqual(await downloadFile(client, '/drive/items/1/content', path, { overwrite: false, size: 5 }), { path, bytes: 5 });
   assert.equal(readFileSync(path, 'utf8'), 'hello');
   assert.deepEqual(calls.map(({ auth }) => auth), ['Bearer test-token', null]);
 });
@@ -49,9 +49,9 @@ test('a short, broken or stalled download leaves nothing behind and keeps the ol
     assert.equal(readFileSync(path, 'utf8'), 'old');
   }
   const stalled = setup(t, () => null);
-  const client = createGraphClient({
+  const client = createOneDriveClient({
     session: fakeSession(),
-    fetch: (async (input, init) => String(input).startsWith('https://graph.')
+    fetch: (async (input, init) => String(input).startsWith('https://my.microsoftpersonalcontent.com/')
       ? new Response(null, { status: 302, headers: { location: 'https://dl.example.test/' } })
       : new Response(new ReadableStream({ start(c) { init!.signal!.addEventListener('abort', () => c.error(new Error('aborted'))); } }))) as typeof fetch,
   });

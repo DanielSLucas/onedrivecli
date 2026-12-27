@@ -39,11 +39,10 @@ test('cp waits for the copy and reports a name clash', async (t) => {
   assert.equal(drive.read('/Backup/Docs/a.txt'), 'a');
   assert.equal((await json('cp', '/Docs/a.txt', '/Docs/b.txt')).path, '/Docs/b.txt');
   assert.equal((await run('cp', '/Docs', '/Backup')).code, 9);
-  drive.hooks.intercept = ({ url }) => (url.includes('/monitor/') && ++polls === 1 ? Response.json({ status: 'inProgress', percentageComplete: 40.2 }, { status: 202 }) : undefined);
+  drive.hooks.intercept = ({ url }) => (url.endsWith('/GetCopyJobProgress') && ++polls === 1 ? Response.json({ JobState: 4, Logs: [JSON.stringify({ Event: 'JobProgress', BytesProcessed: '402', TotalExpectedBytes: '1000' })] }) : undefined);
   const slow = await run('cp', '/Docs/a.txt', '/Docs/c.txt');
   assert.equal(slow.code, 0, slow.stderr);
   assert.match(slow.stderr, /Copying a\.txt: 40%/);
-  assert.ok(drive.calls.filter(({ url }) => url.includes('/monitor/')).every(({ headers }) => headers.authorization === undefined));
 });
 
 test('rm needs --yes and restore brings the item back', async (t) => {

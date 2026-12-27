@@ -1,8 +1,8 @@
 import { CliError } from '../errors.ts';
 import type { DriveItem, ItemKind } from '../models.ts';
-import { errorStatus, type GraphClient } from './client.ts';
+import { errorStatus, type OneDriveClient } from './client.ts';
 
-/** Where an item lives: `drive` is `/me/drive` or `/drives/<id>`. */
+/** Where an item lives: `drive` is `/drive` (the user's own) or `/drives/<id>`. */
 export interface ItemRef {
   drive: string;
   id: string;
@@ -16,7 +16,7 @@ export interface Located {
   content: ItemRef;
 }
 
-/** Item fields as Graph returns them; `remoteItem` repeats most of them for items of other drives. */
+/** Item fields as OneDrive returns them; `remoteItem` repeats most of them for items of other drives. */
 export interface RawItem {
   id?: string;
   name?: string;
@@ -33,9 +33,10 @@ export interface RawItem {
   eTag?: string;
   parentReference?: { driveId?: string; id?: string; path?: string };
   remoteItem?: RawItem;
+  sharepointIds?: { siteUrl?: string; listId?: string; listItemId?: string; listItemUniqueId?: string };
 }
 
-export const MY_DRIVE = '/me/drive';
+export const MY_DRIVE = '/drive';
 
 export function refUrl({ drive, id }: ItemRef): string {
   return `${drive}/items/${encodeURIComponent(id)}`;
@@ -57,7 +58,7 @@ export function pathUrl(path: string): string {
  * Finds what the user named: a path (`/Documents/a.txt`), an id (`id:ITEM`, or `id:DRIVE/ITEM` for an item
  * of another drive) or a sharing link (`https://1drv.ms/…`).
  */
-export async function locate(client: GraphClient, target: string): Promise<Located> {
+export async function locate(client: OneDriveClient, target: string): Promise<Located> {
   if (/^https?:\/\//i.test(target)) {
     // Without this, a link nobody opened in a browser is refused; this variant grants access for the request, not for good.
     const headers = { prefer: 'redeemSharingLinkIfNecessary' };
@@ -80,8 +81,8 @@ export async function locate(client: GraphClient, target: string): Promise<Locat
   }
 }
 
-/** Graph does not follow a shortcut to a shared folder in the middle of a path: the rest is a path of the other drive. */
-async function locateThroughShortcut(client: GraphClient, segments: string[]): Promise<Located | null> {
+/** OneDrive does not follow a shortcut to a shared folder in the middle of a path: the rest is a path of the other drive. */
+async function locateThroughShortcut(client: OneDriveClient, segments: string[]): Promise<Located | null> {
   for (let count = 1; count < segments.length; count++) {
     let found: Located;
     try {
@@ -98,7 +99,7 @@ async function locateThroughShortcut(client: GraphClient, segments: string[]): P
   return null;
 }
 
-export async function locateFile(client: GraphClient, target: string): Promise<Located> {
+export async function locateFile(client: OneDriveClient, target: string): Promise<Located> {
   const found = await locate(client, target);
   if (found.item.kind !== 'file') throw new CliError('usage', 'That item is not a file.');
   return found;
@@ -115,7 +116,7 @@ export function located(raw: RawItem, drive: string): Located {
 }
 
 /** The item called `name` inside a folder. */
-export async function childOf(client: GraphClient, folder: ItemRef, name: string): Promise<Located> {
+export async function childOf(client: OneDriveClient, folder: ItemRef, name: string): Promise<Located> {
   return located(await client.json<RawItem>(childUrl(folder, name)), folder.drive);
 }
 
@@ -124,32 +125,14 @@ export function childUrl(folder: ItemRef, name: string): string {
 }
 
 /** Items directly inside a folder, page by page. */
-export async function* listChildren(client: GraphClient, folder: ItemRef): AsyncGenerator<Located> {
+export async function* listChildren(client: OneDriveClient, folder: ItemRef): AsyncGenerator<Located> {
   for await (const page of client.pages<RawItem>(`${refUrl(folder)}/children?$top=200`)) {
     for (const raw of page.items) yield located(raw, folder.drive);
   }
 }
 
-/** Items under `folder` whose name, metadata or content match, best match first. */
-export async function* searchItems(client: GraphClient, folder: ItemRef | null, query: string): AsyncGenerator<DriveItem> {
-  const search = `search(q='${encodeURIComponent(query.replaceAll("'", "''"))}')`;
-  if (!folder) return yield* listItems(client, `${MY_DRIVE}/root/${search}`, MY_DRIVE);
-  // Personal OneDrive searches the whole drive even when asked for one folder, so the result is filtered by path.
-  const raw = await client.json<RawItem>(refUrl(folder));
-  const path = raw.root ? '' : itemPath(raw);
-  if (path === null) throw new CliError('remote', 'OneDrive did not say where the folder is, so the search cannot be limited to it.');
-  const prefix = comparable(`${path}/`);
-  for await (const page of client.pages<RawItem>(`${refUrl(folder)}/${search}`)) {
-    for (const found of page.items) if (comparable(itemPath(found) ?? '').startsWith(prefix)) yield toItem(found, folder.drive);
-  }
-}
-
-function comparable(path: string): string {
-  return path.normalize('NFC').toLowerCase();
-}
-
-/** Every item of a collection endpoint such as `/me/drive/recent`. `drive` is null when it mixes drives. */
-export async function* listItems(client: GraphClient, url: string, drive: string | null = null): AsyncGenerator<DriveItem> {
+/** Every item of a collection endpoint such as `/drive/recent`. `drive` is null when it mixes drives. */
+export async function* listItems(client: OneDriveClient, url: string, drive: string | null = null): AsyncGenerator<DriveItem> {
   for await (const page of client.pages<RawItem>(url)) yield* page.items.map((raw) => toItem(raw, drive));
 }
 
@@ -203,17 +186,11 @@ function kindOf(raw: RawItem): ItemKind {
   return raw.folder || raw.root ? 'folder' : 'file';
 }
 
-/** `parentReference.path` is `/drive/root:/Folder%20A`; the path starts after `root:`. */
-function itemPath({ name, parentReference }: RawItem): string | null {
-  const parent = parentReference?.path?.split('root:')[1];
-  if (parent === undefined || name === undefined) return null;
-  let decoded = parent;
-  try {
-    decoded = decodeURIComponent(parent);
-  } catch {
-    // A literal "%" in a folder name that Graph did not encode.
-  }
-  return `${decoded}/${name}`;
+/** `parentReference.path` is `/drives/<id>/root:/Folder A`, not encoded; the path starts after `root:`. */
+export function itemPath({ name, parentReference }: RawItem): string | null {
+  const path = parentReference?.path;
+  const start = path?.indexOf('root:') ?? -1;
+  return path === undefined || start < 0 || name === undefined ? null : `${path.slice(start + 'root:'.length)}/${name}`;
 }
 
 function timestamp(value: string | undefined): string | null {

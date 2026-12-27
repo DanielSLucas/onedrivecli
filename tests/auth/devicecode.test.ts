@@ -16,7 +16,7 @@ test('requests a device code for personal accounts with offline access', async (
   assert.deepEqual(await requestDeviceCode({ fetch, now, clientId }), code);
   const form = new URLSearchParams(String(calls[0]?.body));
   assert.equal(form.get('client_id'), clientId);
-  assert.match(form.get('scope') ?? '', /Files\.ReadWrite\.All offline_access/);
+  assert.equal(form.get('scope'), 'OneDrive.ReadWrite offline_access');
 });
 
 test('the client id comes from the environment, then the default', () => {

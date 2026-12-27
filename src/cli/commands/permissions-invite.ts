@@ -1,11 +1,11 @@
 import { CliError } from '../../errors.ts';
-import { locate, refuseRoot } from '../../graph/items.ts';
-import { invite, ROLES } from '../../graph/permissions.ts';
+import { locate, refuseRoot } from '../../onedrive/items.ts';
+import { invite, ROLES } from '../../onedrive/permissions.ts';
 import type { Permission } from '../../models.ts';
 import type { Command } from '../command.ts';
 import { argument, choice, TARGET_HELP, text, timestamp } from '../input.ts';
 import { renderPermissions } from '../output.ts';
-import { graphClient } from '../session.ts';
+import { oneDriveClient } from '../session.ts';
 
 const command: Command<Permission[]> = {
   name: 'permissions invite',
@@ -32,7 +32,7 @@ const command: Command<Permission[]> = {
     const message = text(input, 'message');
     if (message && !notify) throw new CliError('usage', '--message goes in the email; remove it or --no-email.');
     const expiresAt = timestamp(input, 'expires');
-    const client = graphClient(ctx);
+    const client = oneDriveClient(ctx);
     const { item, content } = await locate(client, target);
     refuseRoot(item);
     const permissions = await invite(client, content, { emails, role, notify, ...(message ? { message } : {}), ...(expiresAt ? { expiresAt } : {}) });

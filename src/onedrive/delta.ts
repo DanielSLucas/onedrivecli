@@ -1,6 +1,6 @@
 import { CliError } from '../errors.ts';
 import type { DriveItem } from '../models.ts';
-import { errorStatus, type GraphClient } from './client.ts';
+import { errorStatus, type OneDriveClient } from './client.ts';
 import { refUrl, toItem, type ItemRef, type RawItem } from './items.ts';
 
 export type Change = { deleted: false; item: DriveItem } | { deleted: true; id: string };
@@ -18,7 +18,7 @@ export function listingUrl(folder: ItemRef): string {
 }
 
 /** Pages of a listing, or of what changed since a saved link. */
-export async function* listChanges(client: GraphClient, link: string): AsyncGenerator<ChangePage> {
+export async function* listChanges(client: OneDriveClient, link: string): AsyncGenerator<ChangePage> {
   for await (const page of client.pages<RawItem>(link)) {
     const next = page.nextLink ?? page.deltaLink;
     if (!next) throw new CliError('remote', 'OneDrive did not say where the change feed continues.');

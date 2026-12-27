@@ -20,7 +20,7 @@ test('upload puts a file in a folder or under a new name, and refuses to overwri
   await json('upload', local, '/Docs/new.txt', '--conflict', 'replace');
   assert.equal(drive.read('/Docs/new.txt'), 'two');
   await json('upload', local, '/Docs', '--conflict', 'rename');
-  assert.equal(drive.read('/Docs/a b 1.txt'), 'two');
+  assert.equal(drive.read('/Docs/a b (1).txt'), 'two');
 
   assert.equal((await run('upload', local, '/missing/')).code, 5);
   assert.equal((await run('upload', local, '/missing/x.txt')).code, 5);
@@ -70,7 +70,7 @@ test('an interrupted upload is listed without its link, resumes or is cancelled'
   const local = join(home, 'big.bin');
   writeFileSync(local, Buffer.alloc(SIMPLE_LIMIT + 1, 7));
   const interrupt = async () => {
-    drive.hooks.intercept = ({ method, url }) => (method === 'PUT' && url.includes('/up/') ? new Response(null, { status: 403 }) : undefined);
+    drive.hooks.intercept = ({ url }) => (/\/(Continue|Finish)Upload\(/.test(url) ? new Response(null, { status: 403 }) : undefined);
     assert.equal((await run('upload', local, '/')).code, 7);
     drive.hooks.intercept = null;
   };
@@ -100,7 +100,7 @@ test('repeating an interrupted directory upload skips what is there and resumes 
   writeFileSync(join(local, 'z.txt'), 'z');
   assert.equal((await run('upload', local, '/new-name', '-r')).code, 5, 'a directory needs an existing folder');
 
-  drive.hooks.intercept = ({ method, url }) => (method === 'PUT' && url.includes('/up/') ? new Response(null, { status: 403 }) : undefined);
+  drive.hooks.intercept = ({ url }) => (/\/(Continue|Finish)Upload\(/.test(url) ? new Response(null, { status: 403 }) : undefined);
   assert.equal((await run('upload', local, '/', '-r')).code, 7);
   drive.hooks.intercept = null;
   const again = await run('upload', local, '/', '-r');

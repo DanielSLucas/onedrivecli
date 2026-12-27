@@ -1,11 +1,15 @@
 import { CliError } from '../errors.ts';
 
-export const GRAPH_URL = 'https://graph.microsoft.com/v1.0';
+/** Where OneDrive on the web keeps personal drives; see docs/web-api.md. */
+export const ORIGIN = 'https://my.microsoftpersonalcontent.com';
+/** Items, listings and changes, as JSON. Other targets are paths of a site (`/personal/<id>/_api/…`). */
+const DRIVE_API = '/_api/v2.0';
+/** SharePoint's "a file or folder with that name already exists". */
+const NAME_TAKEN = '-2130575257';
 /** Longer waits than this are the caller's decision: the command fails with `rate_limited` instead. */
 const MAX_RETRY_DELAY_MS = 5 * 60_000;
-const GRAPH_ORIGIN = new URL(GRAPH_URL).origin;
 
-/** Implemented by auth/: valid Microsoft Graph credentials, refreshed as needed. */
+/** Implemented by auth/: valid OneDrive credentials, refreshed as needed. */
 export interface Session {
   headers(): Promise<Record<string, string>>;
 }
@@ -21,7 +25,7 @@ export interface ClientDeps {
 }
 
 export interface RequestOptions {
-  method?: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
+  method?: 'GET' | 'POST' | 'PATCH' | 'DELETE';
   /** Serialized as JSON. */
   body?: unknown;
   /** Sent as is, as `application/octet-stream`; takes the place of `body`. */
@@ -38,10 +42,10 @@ export interface Page<T> {
   deltaLink: string | null;
 }
 
-export type GraphClient = ReturnType<typeof createGraphClient>;
+export type OneDriveClient = ReturnType<typeof createOneDriveClient>;
 
-export function createGraphClient({ fetch, session, sleep = defaultSleep, maxRetries = 3, requestTimeoutMs = 60_000 }: ClientDeps) {
-  /** Authenticated JSON request to a path under `/v1.0` or to a link Graph returned. */
+export function createOneDriveClient({ fetch, session, sleep = defaultSleep, maxRetries = 3, requestTimeoutMs = 60_000 }: ClientDeps) {
+  /** Authenticated JSON request to a drive path (`/drive/…`), a site path (`/personal/…`) or a link OneDrive returned. */
   async function json<T>(target: string, options: RequestOptions = {}): Promise<T> {
     const response = await request(target, options);
     if (!response.ok) throw new CliError('remote', `OneDrive answered with an unexpected redirect (${options.method ?? 'GET'}).`, { status: response.status });
@@ -50,16 +54,16 @@ export function createGraphClient({ fetch, session, sleep = defaultSleep, maxRet
 
   /**
    * Authenticated request, returning the raw response with its body unread. Redirects are not followed, so the
-   * token never leaves Graph: the caller gets the `Location` of a download. Failures map to CliError.
+   * token never leaves OneDrive: the caller gets the `Location` of a download. Failures map to CliError.
    */
   async function request(target: string, options: RequestOptions = {}): Promise<Response> {
-    const url = target.startsWith('/') ? GRAPH_URL + target : trustedLink(target);
+    const url = !target.startsWith('/') ? trustedLink(target) : ORIGIN + (isSitePath(target) ? target : DRIVE_API + target);
     return send(url, options, true);
   }
 
   /**
-   * Request to a URL that carries its own authorization (upload session, download, copy monitor).
-   * These live on other hosts and must not receive the token. Errors never show the URL.
+   * Request to a URL that carries its own authorization (a download).
+   * They must not receive the token. Errors never show the URL.
    */
   async function preauthenticated(url: string, options: RequestOptions = {}): Promise<Response> {
     if (URL.parse(url)?.protocol !== 'https:') throw new CliError('remote', 'OneDrive returned an invalid link; refusing to use it.');
@@ -67,9 +71,9 @@ export function createGraphClient({ fetch, session, sleep = defaultSleep, maxRet
   }
 
   async function send(url: string, { method = 'GET', body, data, headers: extra, timeoutMs = requestTimeoutMs, signal: ownSignal }: RequestOptions, authenticated: boolean): Promise<Response> {
-    const where = authenticated ? `${method} ${new URL(url).pathname}` : `${method} transfer`;
+    const where = authenticated ? `${method} ${shownPath(new URL(url).pathname)}` : `${method} transfer`;
     for (let attempt = 0; ; attempt++) {
-      const headers: Record<string, string> = { accept: 'application/json', ...extra, ...(authenticated ? await session.headers() : {}) };
+      const headers: Record<string, string> = { accept: isSitePath(new URL(url).pathname) ? 'application/json;odata=nometadata' : 'application/json', ...extra, ...(authenticated ? await session.headers() : {}) };
       if (body !== undefined) headers['content-type'] = 'application/json';
       if (data !== undefined) headers['content-type'] = 'application/octet-stream';
       let response: Response;
@@ -80,7 +84,7 @@ export function createGraphClient({ fetch, session, sleep = defaultSleep, maxRet
         throw connectionError(error, where, signal.aborted);
       }
       if (response.ok || (response.status >= 300 && response.status < 400)) return response;
-      // Graph throttles with 429, and with 503 plus Retry-After when overloaded; neither processed the request.
+      // OneDrive throttles with 429, and with 503 plus Retry-After when overloaded; neither processed the request.
       const throttled = response.status === 429 || (response.status === 503 && response.headers.has('retry-after'));
       if (throttled) {
         const delay = retryDelay(response.headers.get('retry-after'), attempt);
@@ -111,7 +115,7 @@ export function createGraphClient({ fetch, session, sleep = defaultSleep, maxRet
 
 /** Reads a response's JSON body; null when it is empty. */
 export async function parseJson<T>(response: Response, { method = 'GET' }: RequestOptions = {}, target = ''): Promise<T> {
-  const where = target.startsWith('/') ? `${method} ${target.split('?')[0]}` : method;
+  const where = target.startsWith('/') ? `${method} ${shownPath(target.split('?')[0]!)}` : method;
   let text: string;
   try {
     text = await response.text();
@@ -136,10 +140,19 @@ function link(body: Record<string, unknown> | null, key: string): string | null 
   return value === undefined || value === null ? null : trustedLink(value);
 }
 
-/** Links go out with the token, so they must stay on Graph. */
+/** For messages: a sharing link gives access, and its request holds all of it. */
+function shownPath(path: string): string {
+  return path.replace(/\/shares\/[^/]+/, '/shares/…');
+}
+
+function isSitePath(path: string): boolean {
+  return path.startsWith('/personal/');
+}
+
+/** Links go out with the token, so they must stay on OneDrive. */
 function trustedLink(value: unknown): string {
   const url = typeof value === 'string' ? URL.parse(value) : null;
-  if (url?.origin !== GRAPH_ORIGIN) throw new CliError('remote', 'OneDrive returned a link to an unexpected host; refusing to follow it.');
+  if (url?.origin !== ORIGIN) throw new CliError('remote', 'OneDrive returned a link to an unexpected host; refusing to follow it.');
   return value as string;
 }
 
@@ -148,7 +161,8 @@ async function responseError(response: Response, where: string, authenticated: b
   const text = await response.text().catch(() => '');
   let code: string | null = null;
   try {
-    const value = (JSON.parse(text) as { error?: { code?: unknown } } | null)?.error?.code;
+    const body = JSON.parse(text) as { error?: { code?: unknown }; 'odata.error'?: { code?: unknown } } | null;
+    const value = (body?.error ?? body?.['odata.error'])?.code;
     if (typeof value === 'string') code = value;
   } catch {
     // Not JSON: the status says enough.
@@ -156,7 +170,7 @@ async function responseError(response: Response, where: string, authenticated: b
   const details = { status, code };
   if (status === 401 && authenticated) return new CliError('auth_required', 'The OneDrive session expired or was revoked. Run "onedrivecli auth".');
   if (status === 404) return new CliError('not_found', `OneDrive has no such item (${where}).`, details);
-  if (code === 'nameAlreadyExists') return new CliError('conflict', 'An item with that name already exists at the destination.', details);
+  if (code === 'nameAlreadyExists' || code?.startsWith(NAME_TAKEN)) return new CliError('conflict', 'An item with that name already exists at the destination.', details);
   if (status === 507 || code === 'quotaLimitReached') return new CliError('remote', 'The OneDrive is out of space.', details);
   return new CliError('remote', `OneDrive request failed: ${status}${code ? ` ${code}` : ''} (${where}).`, details);
 }

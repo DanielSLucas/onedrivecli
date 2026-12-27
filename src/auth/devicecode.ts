@@ -5,8 +5,8 @@ const AUTHORITY = 'https://login.microsoftonline.com/consumers/oauth2/v2.0';
 export const DEFAULT_CLIENT_ID = '14d82eec-204b-4c2f-b7e8-296a70dab67e';
 const DEVICE_CODE_GRANT = 'urn:ietf:params:oauth:grant-type:device_code';
 
-/** `.All` also reaches items other people shared with the user. */
-export const SCOPE = 'https://graph.microsoft.com/Files.ReadWrite.All offline_access';
+/** The OneDrive service's own scope: the endpoints of OneDrive on the web take its tokens. */
+export const SCOPE = 'OneDrive.ReadWrite offline_access';
 
 export interface TokenSet {
   accessToken: string;

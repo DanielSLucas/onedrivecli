@@ -1,15 +1,15 @@
 import { readdir } from 'node:fs/promises';
 import { basename, join, resolve } from 'node:path';
 import { CliError } from '../../errors.ts';
-import { ensureFolder, requireFolder, resolveDestination, type Destination } from '../../graph/changes.ts';
-import { listChildren } from '../../graph/items.ts';
+import { ensureFolder, requireFolder, resolveDestination, type Destination } from '../../onedrive/changes.ts';
+import { listChildren } from '../../onedrive/items.ts';
 import type { DriveItem } from '../../models.ts';
 import { CONFLICT_CHOICES, createSessionStore, sessionId } from '../../transfer/sessions.ts';
 import { hasSameContent, localKind, uploadFile } from '../../transfer/upload.ts';
 import type { Command } from '../command.ts';
 import { argument, choice } from '../input.ts';
 import { formatBytes, renderItemPaths } from '../output.ts';
-import { graphClient } from '../session.ts';
+import { oneDriveClient } from '../session.ts';
 
 const command: Command<DriveItem[]> = {
   name: 'upload',
@@ -30,7 +30,7 @@ const command: Command<DriveItem[]> = {
     const kind = await localKind(local);
     if (kind === 'directory' && input.values.recursive !== true) throw new CliError('usage', 'That is a directory; add --recursive to upload everything in it.');
 
-    const client = graphClient(ctx);
+    const client = oneDriveClient(ctx);
     const sessions = createSessionStore(ctx.home, ctx.account);
     const uploaded: DriveItem[] = [];
     async function send(path: string, destination: Destination): Promise<void> {

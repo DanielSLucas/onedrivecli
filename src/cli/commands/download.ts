@@ -1,10 +1,10 @@
 import { basename, join, resolve } from 'node:path';
 import { CliError } from '../../errors.ts';
-import { isFolder, listChildren, locate, refUrl, type Located } from '../../graph/items.ts';
+import { isFolder, listChildren, locate, refUrl, type Located } from '../../onedrive/items.ts';
 import { downloadFile, localTarget, makeDirectory, safeName, type SavedFile } from '../../transfer/download.ts';
 import type { Command } from '../command.ts';
 import { argument, TARGET_HELP, text } from '../input.ts';
-import { graphClient } from '../session.ts';
+import { oneDriveClient } from '../session.ts';
 
 const command: Command<SavedFile[]> = {
   name: 'download',
@@ -23,7 +23,7 @@ const command: Command<SavedFile[]> = {
     const target = argument(input, 0, 'the item');
     const out = text(input, 'out');
     const overwrite = input.values.force === true;
-    const client = graphClient(ctx);
+    const client = oneDriveClient(ctx);
     const start = await locate(client, target);
     if (isFolder(start.item) && input.values.recursive !== true) throw new CliError('usage', 'That item is a folder; add --recursive to download everything in it.');
 

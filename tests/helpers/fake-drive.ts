@@ -1,13 +1,15 @@
 import { createQuickXorHash } from '../../src/transfer/hash.ts';
 import { TOKEN_URL, tokenResponse } from './fake-auth.ts';
 
-// A stateful stand-in for the part of Microsoft Graph the CLI uses, with invented data.
-// It enforces the rules the real service documents: conflicts, upload ranges, no token on preauthenticated URLs.
+// A stateful stand-in for the endpoints of OneDrive on the web that the CLI uses, with invented data.
+// It follows what the real service was seen doing (docs/web-api.md), including its oddities.
 
-const GRAPH = 'https://graph.microsoft.com/v1.0';
+const ORIGIN = 'https://my.microsoftpersonalcontent.com';
+const DRIVE_API = '/_api/v2.0';
+const SITE = '/personal/drive-1';
+const LIBRARY = `${SITE}/Documents`;
 const TRANSFER = 'https://transfer.example.test';
 const TIME = '2026-01-01T10:00:00Z';
-const FRAGMENT = 320 * 1024;
 
 interface Node {
   id: string;
@@ -25,16 +27,14 @@ interface Node {
 }
 
 interface Upload {
-  parentId: string;
-  name: string;
-  conflict: string;
+  nodeId: string;
   received: string;
 }
 
 export interface FakeState {
   nodes: Node[];
   uploads: Record<string, Upload>;
-  copies: Record<string, Record<string, unknown>>;
+  copies: Record<string, string[]>;
   seq: number;
 }
 
@@ -62,7 +62,7 @@ export function createFakeDrive(state: FakeState = newState(), { pageSize = 100 
   const childrenOf = (id: string) => live().filter((node) => node.parentId === id);
   const childNamed = (id: string, name: string) => childrenOf(id).find((node) => node.name.toLowerCase() === name.toLowerCase());
   const touch = (node: Node) => { node.seq = ++state.seq; return node; };
-  const byPath = (path: string) => path.split('/').filter(Boolean).reduce<Node | undefined>((node, name) => node && childNamed(node.id, decodeURIComponent(name)), byId('ROOT'));
+  const byPath = (path: string, start = byId('ROOT')) => path.split('/').filter(Boolean).reduce<Node | undefined>((node, name) => node && childNamed(node.id, decodeURIComponent(name)), start);
 
   function create(parentId: string, name: string, folder: boolean, content = ''): Node {
     const node: Node = { id: `ITEM!${state.seq + 1}`, parentId, name, folder, content, modified: TIME, versions: [], permissions: [], deleted: false, seq: 0 };
@@ -71,7 +71,7 @@ export function createFakeDrive(state: FakeState = newState(), { pageSize = 100 
   }
 
   function pathOf(node: Node): string {
-    return node.parentId === null ? '' : `${pathOf(state.nodes.find(({ id }) => id === node.parentId)!)}/${encodeURIComponent(node.name)}`;
+    return node.parentId === null ? '' : `${pathOf(state.nodes.find(({ id }) => id === node.parentId)!)}/${node.name}`;
   }
 
   function describe(node: Node, withPath = true): Record<string, unknown> {
@@ -79,8 +79,9 @@ export function createFakeDrive(state: FakeState = newState(), { pageSize = 100 
     return {
       id: node.id, name: node.name, size: node.content.length, eTag: `"${node.id},${node.seq}"`,
       createdDateTime: node.created ?? TIME, lastModifiedDateTime: node.modified, webUrl: `https://onedrive.example.com/${encodeURIComponent(node.id)}`,
-      ...(node.folder ? { folder: { childCount: childrenOf(node.id).length } } : { file: { mimeType: 'text/plain', hashes: { quickXorHash: hashOf(node.content) } }, '@microsoft.graph.downloadUrl': `${TRANSFER}/dl/${node.id}?tempauth=secret` }),
-      ...(node.parentId === null ? { root: {} } : { parentReference: { driveId: 'drive-1', id: parent!.id, ...(withPath ? { path: `/drive/root:${pathOf(parent!)}` } : {}) } }),
+      ...(node.folder ? { folder: { childCount: childrenOf(node.id).length } } : { file: { mimeType: 'text/plain', hashes: { quickXorHash: hashOf(node.content) } }, '@content.downloadUrl': `${TRANSFER}/dl/${node.id}?tempauth=secret` }),
+      ...(node.parentId === null ? { root: {} } : { parentReference: { driveId: 'drive-1', id: parent!.id, ...(withPath ? { path: `/drives/drive-1/root:${pathOf(parent!)}` } : {}) } }),
+      sharepointIds: { siteUrl: ORIGIN + SITE, listId: 'list-1', listItemId: node.id, listItemUniqueId: node.id },
       ...(node.permissions.length ? { shared: { scope: 'users' } } : {}),
       ...(node.deleted ? { deleted: { state: 'deleted' } } : {}),
     };
@@ -96,21 +97,25 @@ export function createFakeDrive(state: FakeState = newState(), { pageSize = 100 
     touch(node);
   }
 
-  /** Stores content under a name, applying the conflict behavior; null when it conflicts. */
-  function write(parentId: string, name: string, content: string, conflict: string): Node | null {
+  /** Stores content under a name; null when the name is taken. */
+  function write(parentId: string, name: string, content: string, conflict: 'fail' | 'rename' | 'replace'): Node | null {
     const existing = childNamed(parentId, name);
     if (!existing) return create(parentId, name, false, content);
     if (conflict === 'rename') return create(parentId, freeName(parentId, name), false, content);
     if (conflict !== 'replace' || existing.folder) return null;
-    existing.versions.unshift(existing.content);
-    existing.content = content;
-    return touch(existing);
+    return replaceContent(existing, content);
+  }
+
+  function replaceContent(node: Node, content: string): Node {
+    node.versions.unshift(node.content);
+    node.content = content;
+    return touch(node);
   }
 
   function freeName(parentId: string, name: string): string {
     const dot = name.lastIndexOf('.') > 0 ? name.lastIndexOf('.') : name.length;
     for (let n = 1; ; n++) {
-      const candidate = `${name.slice(0, dot)} ${n}${name.slice(dot)}`;
+      const candidate = `${name.slice(0, dot)} (${n})${name.slice(dot)}`;
       if (!childNamed(parentId, candidate)) return candidate;
     }
   }
@@ -136,119 +141,62 @@ export function createFakeDrive(state: FakeState = newState(), { pageSize = 100 
     const url = new URL(call.url);
     if (url.href === TOKEN_URL) return ok(tokenResponse('test-access', 'rotated-refresh'));
     if (url.origin === TRANSFER) return transfer(call, url);
-    if (!url.href.startsWith(GRAPH)) throw new Error(`fake drive: unexpected host ${url.host}`);
+    if (url.origin !== ORIGIN) throw new Error(`fake drive: unexpected host ${url.host}`);
     if (call.headers.authorization !== 'Bearer test-access') return fail(401, 'InvalidAuthenticationToken');
     const body = (call.body ?? {}) as Record<string, any>;
-    const path = url.pathname.slice('/v1.0'.length).replace(/^\/drives\/drive-1(?=\/|$)/, '/me/drive');
+    if (url.pathname.startsWith(`${SITE}/_api/`)) return site(call, url, body);
+    if (!url.pathname.startsWith(DRIVE_API)) return fail(400, 'invalidRequest');
+    const path = url.pathname.slice(DRIVE_API.length).replace(/^\/drives\/drive-1(?=\/|$)/, '/drive');
 
-    if (path === '/me/drive') return ok({ id: 'drive-1', driveType: 'personal', owner: { user: { id: 'user-1', displayName: 'Alice Example' } }, quota: { total: 1000, used: 10, remaining: 990, deleted: 0, state: 'normal' } });
-    if (path === '/me/drive/recent') return page(url, live().filter((node) => !node.folder).map((node) => describe(node)));
-    if (path === '/me/drive/sharedWithMe') return page(url, [{ id: 'SHORTCUT!1', name: 'Team folder', remoteItem: { id: 'ROOT', folder: { childCount: 1 }, parentReference: { driveId: 'drive-1' } } }]);
+    if (path === '/drive') return ok({ id: 'drive-1', driveType: 'personal', owner: { user: { id: 'user-1', displayName: 'Alice Example' } }, quota: { total: 1000, used: 10, remaining: 990, deleted: 0, state: 'normal' } });
+    if (path === '/drive/recent') return page(url, live().filter((node) => !node.folder).map((node) => describe(node)));
+    if (path === '/drive/sharedWithMe') return page(url, [{ id: 'SHORTCUT!1', name: 'Team folder', remoteItem: { id: 'ROOT', folder: { childCount: 1 }, parentReference: { driveId: 'drive-1' } } }]);
     if (path.startsWith('/shares/u!')) {
       const node = byId(new URL(Buffer.from(path.split('/')[2]!.slice(2), 'base64url').toString()).pathname.slice(1).replace('%21', '!'));
       return node ? ok(describe(node)) : fail(404, 'itemNotFound');
     }
 
-    // /me/drive/root[:/path[:]][/action] or /me/drive/items/{id}[/action…]
-    const match = /^\/me\/drive\/(?:root(?::(\/.*?)(?::(?=\/)|$))?|items\/([^/:]+)(?::\/([^/:]+)(?::(?=\/)|$))?)(?:\/(.*))?$/.exec(path);
+    // /drive/root[:/path[:]][/action] or /drive/items/{id}[/action…]
+    const match = /^\/drive\/(?:root(?::(\/.*?)(?::(?=\/)|$))?|items\/([^/:]+)(?::(\/.+)|(?:\/(.*))?)?)$/.exec(path);
     if (!match) return fail(400, 'invalidRequest');
-    const [, itemPath, rawId, childName, action = ''] = match;
-    const node = rawId ? byId(decodeURIComponent(rawId)) : byPath(itemPath ?? '');
+    const [, itemPath, rawId, relativePath, action = ''] = match;
+    const start = rawId ? byId(decodeURIComponent(rawId)) : byPath(itemPath ?? '');
+    const node = relativePath ? start && byPath(relativePath, start) : start;
     if (action === 'restore') {
       const removed = state.nodes.find(({ id, deleted }) => deleted && id === decodeURIComponent(rawId!));
       if (!removed) return fail(404, 'itemNotFound');
-      if (childNamed(body.parentReference?.id ?? removed.parentId, body.name ?? removed.name)) return conflict();
+      // A folder or a name in the request are ignored.
+      if (childNamed(removed.parentId!, removed.name)) return conflict();
       const revive = (parent: Node) => { for (const child of state.nodes) if (child.deleted && child.parentId === parent.id) { child.deleted = false; revive(touch(child)); } };
       revive(removed);
-      Object.assign(removed, { deleted: false, parentId: body.parentReference?.id ?? removed.parentId, name: body.name ?? removed.name });
+      removed.deleted = false;
       return ok(describe(touch(removed)));
     }
     if (!node) return fail(404, 'itemNotFound');
-    const behavior = url.searchParams.get('@microsoft.graph.conflictBehavior') ?? 'replace';
-
-    if (childName !== undefined) {
-      const name = decodeURIComponent(childName);
-      if (action === '' && call.method === 'GET') {
-        const child = childNamed(node.id, name);
-        return child ? ok(describe(child)) : fail(404, 'itemNotFound');
-      }
-      if (action === 'content' && call.method === 'PUT') {
-        const written = write(node.id, name, toLatin1(call.body), behavior);
-        return written ? ok(describe(written), 201) : conflict();
-      }
-      if (action === 'createUploadSession') {
-        const wanted = body.item?.['@microsoft.graph.conflictBehavior'] ?? 'fail';
-        if (wanted === 'fail' && childNamed(node.id, name)) return conflict();
-        const key = `up${++state.seq}`;
-        state.uploads[key] = { parentId: node.id, name, conflict: wanted, received: '' };
-        return ok({ uploadUrl: `${TRANSFER}/up/${key}?tempauth=secret`, expirationDateTime: '2026-02-01T00:00:00Z' });
-      }
-      return fail(400, 'invalidRequest');
-    }
-
     switch (`${call.method} ${action.split('/')[0]!.replace(/\(.*/, '')}`) {
       case 'GET ': return ok(describe(node));
       case 'GET children': return page(url, childrenOf(node.id).map((child) => describe(child)));
-      case 'POST children': {
-        if (childNamed(node.id, body.name)) return conflict();
-        return ok(describe(create(node.id, body.name, true)), 201);
-      }
-      case 'GET search': {
-        const query = decodeURIComponent(/search\(q='(.*)'\)/.exec(action)![1]!).replaceAll("''", "'").toLowerCase();
-        // As in personal OneDrive: the folder is ignored and the whole drive is searched.
-        return page(url, live().filter((item) => item.name.toLowerCase().includes(query)).map((item) => describe(item)));
-      }
-      case 'PATCH ': {
-        const parentId = body.parentReference?.id ?? node.parentId;
-        const name = body.name ?? node.name;
-        if (isWithin(byId(parentId), node)) return fail(400, 'invalidRequest');
-        const other = childNamed(parentId, name);
-        if (other && other !== node) return conflict();
-        Object.assign(node, { parentId, name });
-        return ok(describe(touch(node)));
-      }
       case 'DELETE ':
         removeTree(node);
         return ok(null, 204);
-      case 'POST copy': {
-        const name = body.name ?? node.name;
-        if (isWithin(byId(body.parentReference.id), node)) return fail(400, 'invalidRequest');
-        const key = `cp${++state.seq}`;
-        state.copies[key] = childNamed(body.parentReference.id, name)
-          ? { status: 'failed', error: { code: 'nameAlreadyExists' } }
-          : { status: 'completed', percentageComplete: 100, resourceId: copyTree(node, body.parentReference.id, name).id };
-        return ok(null, 202, { location: `${TRANSFER}/monitor/${key}?tempauth=secret` });
-      }
       case 'GET content': return ok(null, 302, { location: `${TRANSFER}/dl/${node.id}?tempauth=secret` });
       case 'GET delta': {
         const since = Number(url.searchParams.get('token') ?? 0);
         const within = (item: Node): boolean => item.id === node.id || (item.parentId !== null && within(state.nodes.find(({ id }) => id === item.parentId)!));
-        const changed = state.nodes.filter((item) => item.seq > since && within(item) && (since > 0 || !item.deleted)).sort((a, b) => a.seq - b.seq);
+        // The first listing is of the folder; after that, changes come from the whole drive.
+        const changed = state.nodes.filter((item) => item.seq > since && (since > 0 || (within(item) && !item.deleted))).sort((a, b) => a.seq - b.seq);
         const deltaLink = new URL(`${url.origin}${url.pathname}`);
         deltaLink.searchParams.set('token', String(state.seq));
-        return page(url, changed.map((item) => describe(item, false)), { '@odata.deltaLink': deltaLink.href });
+        return page(url, changed.map((item) => describe(item, !item.deleted)), { '@odata.deltaLink': deltaLink.href });
       }
       case 'GET versions': {
         const [, id, sub] = action.split('/');
-        const all = [node.content, ...node.versions];
-        if (id && sub === 'content') return ok(null, 302, { location: `${TRANSFER}/dl/${node.id}/${id}?tempauth=secret` });
-        return page(url, all.map((content, index) => ({ id: `${all.length - index}.0`, size: content.length, lastModifiedDateTime: node.modified, lastModifiedBy: { user: { displayName: 'Alice Example' } } })));
-      }
-      case 'POST versions': {
-        const wanted = Number.parseInt(action.split('/')[1]!, 10);
-        const all = [node.content, ...node.versions];
-        const content = all[all.length - wanted];
-        if (content === undefined) return fail(404, 'itemNotFound');
-        node.versions.unshift(node.content);
-        node.content = content;
-        touch(node);
-        return ok(null, 204);
+        return id && sub === 'content' ? ok(null, 302, { location: `${TRANSFER}/dl/${node.id}/${id}?tempauth=secret` }) : fail(400, 'invalidRequest');
       }
       case 'GET permissions': return page(url, [...node.permissions, { id: 'owner', roles: ['owner'], link: { webUrl: 'https://1drv.example.com/item' }, grantedToV2: { user: { displayName: 'Alice Example' } } }]);
       case 'POST createLink': {
-        const permission = { id: `perm${++state.seq}`, roles: [body.type === 'edit' ? 'write' : 'read'], link: { type: body.type, scope: body.scope, webUrl: `https://1drv.example.com/${node.id}` }, hasPassword: body.password !== undefined, ...(body.expirationDateTime ? { expirationDateTime: body.expirationDateTime } : {}) };
-        node.permissions.push(permission);
-        return ok(permission, 201);
+        if (body.type !== 'embed') return fail(400, 'invalidRequest');
+        return ok(addLink(node, 'embed', 'anonymous', body.password !== undefined, body.expirationDateTime), 201);
       }
       case 'POST invite': {
         const added = body.recipients.map((recipient: { email: string }) => ({ id: `perm${++state.seq}`, roles: body.roles, invitation: { email: recipient.email, signInRequired: body.requireSignIn }, grantedToV2: { user: { displayName: 'Bob Example' } } }));
@@ -266,37 +214,145 @@ export function createFakeDrive(state: FakeState = newState(), { pageSize = 100 
     }
   }
 
+  function addLink(node: Node, type: string, scope: string, hasPassword: boolean, expiration?: string | null): Record<string, unknown> {
+    const permission = { id: `perm${++state.seq}`, roles: [type === 'edit' ? 'write' : 'read'], link: { type, scope, webUrl: `https://1drv.example.com/${node.id}` }, hasPassword, ...(expiration ? { expirationDateTime: expiration } : {}) };
+    node.permissions.push(permission);
+    return permission;
+  }
+
+  const siteFail = (status: number, code: string) => ok({ 'odata.error': { code, message: { lang: 'en-US', value: 'synthetic failure' } } }, status);
+  const nameTaken = () => siteFail(400, '-2130575257, Microsoft.SharePoint.SPException');
+  const noFile = () => siteFail(404, '-2130575338, Microsoft.SharePoint.SPException');
+
+  /** The SharePoint side: files by server path, with parameters as `@a1='text'` in the query. */
+  function site(call: FakeCall, url: URL, body: Record<string, any>): Response {
+    const method = decodeURIComponent(url.pathname.slice(`${SITE}/_api/`.length));
+    const value = (name: string) => url.searchParams.get(name)?.replace(/^'(.*)'$/s, '$1').replaceAll("''", "'") ?? '';
+    const atPath = (path: string) => (path === LIBRARY ? byId('ROOT') : path.startsWith(`${LIBRARY}/`) ? byPath(encodeURI(path.slice(LIBRARY.length)).replaceAll('#', '%23').replaceAll('?', '%3F')) : undefined);
+    const split = (path: string) => ({ parent: atPath(path.slice(0, path.lastIndexOf('/'))), name: path.slice(path.lastIndexOf('/') + 1) });
+    const literal = (name: string) => new RegExp(`${name}=(?:guid')?([^,)']+)`).exec(method)?.[1] ?? '';
+
+    if (method === 'web/folders/AddUsingPath(DecodedUrl=@a1,overwrite=@a2)') {
+      const { parent, name } = split(value('@a1'));
+      if (!parent) return noFile();
+      return childNamed(parent.id, name) ? nameTaken() : ok({ Name: create(parent.id, name, true).name });
+    }
+    if (method.startsWith('web/GetFolderByServerRelativePath(DecodedUrl=@a1)/Files/')) {
+      const folder = atPath(value('@a1'));
+      if (!folder?.folder) return noFile();
+      const conflict = /EnsureUniqueFileName=(@a3|true)/.test(method) ? 'rename' : /Overwrite=@a3/.test(method) && value('@a3') === 'true' ? 'replace' : 'fail';
+      const written = write(folder.id, value('@a2'), toLatin1(call.body), conflict);
+      if (!written) return nameTaken();
+      if (method.includes('/StartUploadFile(')) state.uploads[literal('uploadId')] = { nodeId: written.id, received: '' };
+      return ok({ Name: written.name });
+    }
+    if (method === 'web/GetListItemUsingPath(DecodedUrl=@a1)/versions') {
+      const node = atPath(value('@a1'));
+      if (!node) return noFile();
+      const all = [node.content, ...node.versions];
+      return ok({ value: all.map((content, index) => ({ VersionLabel: `${all.length - index}.0`, Created: node.modified, IsCurrentVersion: index === 0, CreatedBy: { Title: 'Alice Example' }, SMTotalFileStreamSize: String(node.content.length), FileVersion: index === 0 ? null : { Length: String(content.length) } })) });
+    }
+    if (method.startsWith('web/GetFileByServerRelativePath(DecodedUrl=@a1)/')) {
+      const node = atPath(value('@a1'));
+      if (!node || node.folder) return noFile();
+      if (method.endsWith('/versions/RestoreByLabel(versionLabel=@a2)')) {
+        const all = [node.content, ...node.versions];
+        const content = all[all.length - Number.parseInt(value('@a2'), 10)];
+        if (content === undefined) return noFile();
+        replaceContent(node, content);
+        return ok({ 'odata.null': true });
+      }
+      return upload(node, /\/(\w+)\(uploadId=/.exec(method)?.[1] ?? '', literal('uploadId'), Number(literal('fileOffset')), toLatin1(call.body));
+    }
+    if (method === 'web/GetListUsingPath(DecodedUrl=@a1)/RenderListDataAsStream') {
+      const wanted = /<Value Type="Text">(.*?)<\/Value>/.exec(body.parameters.ViewXml)![1]!.replace(/&#(\d+);/g, (_all, code) => String.fromCharCode(code)).toLowerCase();
+      const skip = Number(url.searchParams.get('p_ID') ?? 0);
+      const window = live().filter(({ parentId }) => parentId !== null);
+      const rows = window.slice(skip, skip + pageSize).filter(({ name }) => name.toLowerCase().includes(wanted));
+      // A page covers a stretch of the list, so it may have no match and still be followed by another.
+      return ok({ Row: rows.map((node) => ({ FileRef: LIBRARY + pathOf(node) })), ...(skip + pageSize < window.length ? { NextHref: `?Paged=TRUE&p_ID=${skip + pageSize}` } : {}) });
+    }
+    if (method.startsWith('web/Lists(@a1)/GetItemById(@a2)')) {
+      const node = byId(value('@a2'));
+      if (!node) return noFile();
+      if (method.endsWith('/ShareLink')) {
+        const { linkKind, scope, role, password, expiration } = body.request.settings;
+        if (password && linkKind !== 6) return siteFail(400, '-4, System.InvalidOperationException');
+        // The kind decides what a plain link allows, whatever the role says.
+        const type = linkKind === 6 ? (role === 2 ? 'edit' : 'view') : linkKind === 5 ? 'edit' : 'view';
+        return ok({ sharingLinkInfo: { ShareId: addLink(node, type, scope === 2 ? 'users' : 'anonymous', Boolean(password), expiration).id } });
+      }
+      if (call.headers['x-http-method'] !== 'MERGE') return siteFail(400, 'invalidRequest');
+      const other = childNamed(node.parentId!, body.FileLeafRef);
+      if (other && other !== node) return nameTaken();
+      node.name = node.folder ? body.FileLeafRef : body.FileLeafRef.replace(/(\.[^.]*)?$/, /(\.[^.]*)?$/.exec(node.name)![0]);
+      touch(node);
+      return ok(null, 204);
+    }
+    if (method === 'SP.MoveCopyUtil.MoveFileByPath(overwrite=@a1)') {
+      const node = atPath(body.srcPath.DecodedUrl.slice(ORIGIN.length));
+      const { parent, name } = split(body.destPath.DecodedUrl.slice(ORIGIN.length));
+      if (!node || node.folder || !parent) return noFile();
+      const other = childNamed(parent.id, name);
+      if (other && other !== node) return nameTaken();
+      Object.assign(node, { parentId: parent.id, name });
+      touch(node);
+      return ok({ 'odata.null': true });
+    }
+    if (method === 'site/CreateCopyJobs') {
+      const node = atPath(decodeURIComponent(new URL(body.exportObjectUris[0]).pathname));
+      const folder = atPath(decodeURIComponent(new URL(body.destinationUri).pathname));
+      if (!node || !folder || isWithin(folder, node)) return siteFail(500, '-2147213276, Microsoft.SharePoint.Deployment.SPMigrationQosException');
+      const name = decodeURIComponent(body.options.CustomizedItemName?.[0] ?? encodeURIComponent(node.name));
+      const JobId = `job${++state.seq}`;
+      const taken = childNamed(folder.id, name) !== undefined;
+      if (!taken && body.options.IsMoveMode) touch(Object.assign(node, { parentId: folder.id, name }));
+      else if (!taken) copyTree(node, folder.id, name);
+      state.copies[JobId] = [{ Event: 'JobQueued' }, { Event: 'JobStart' }, taken ? { Event: 'JobError', ErrorCode: -2147024713 } : { Event: 'JobFinishedObjectInfo' }, { Event: 'JobEnd' }].map((event) => JSON.stringify(event));
+      return ok({ value: [{ EncryptionKey: 'key', JobId, JobQueueUri: 'https://queue.example.test/' }] });
+    }
+    if (method === 'site/GetCopyJobProgress') {
+      const Logs = state.copies[body.copyJobInfo.JobId] ?? [];
+      state.copies[body.copyJobInfo.JobId] = [];
+      return ok({ JobState: 0, Logs });
+    }
+    return siteFail(400, 'invalidRequest');
+  }
+
+  function upload(node: Node, method: string, id: string, offset: number, bytes: string): Response {
+    if (method === 'StartUpload') {
+      state.uploads[id] = { nodeId: node.id, received: bytes };
+      return ok({ value: String(bytes.length) });
+    }
+    const current = state.uploads[id];
+    if (current?.nodeId !== node.id) return siteFail(500, '-2146232832, Microsoft.SharePoint.Utilities.SPBITSSessionNotFoundException');
+    const isNew = node.content === '' && node.versions.length === 0;
+    switch (method) {
+      case 'GetUploadStatus': return ok({ ExpectedContentRange: `${current.received.length}-18446744073709551614`, ExpirationDateTime: '2026-02-01T00:00:00Z', UploadId: id });
+      case 'CancelUpload':
+        delete state.uploads[id];
+        if (isNew) removeTree(node);
+        return ok({ 'odata.null': true });
+      case 'ContinueUpload': case 'FinishUpload':
+        // A wrong offset is accepted, and damages the file.
+        current.received = current.received.slice(0, offset).padEnd(offset, '\0') + bytes;
+        if (method === 'ContinueUpload') return ok({ value: String(current.received.length) });
+        delete state.uploads[id];
+        if (isNew) touch(Object.assign(node, { content: current.received }));
+        else replaceContent(node, current.received);
+        return ok({ Name: node.name });
+      default: return siteFail(400, 'invalidRequest');
+    }
+  }
+
   function transfer(call: FakeCall, url: URL): Response {
     if (call.headers.authorization) return fail(401, 'unauthenticated');
     const [, kind, rawKey = '', version] = url.pathname.split('/');
-    const key = decodeURIComponent(rawKey);
-    if (kind === 'monitor') return ok(state.copies[key], 200);
-    if (kind === 'dl') {
-      const node = byId(key);
-      if (!node) return fail(404, 'itemNotFound');
-      const all = [node.content, ...node.versions];
-      const content = version ? all[all.length - Number.parseInt(version, 10)] : node.content;
-      return content === undefined ? fail(404, 'itemNotFound') : new Response(Buffer.from(content, 'latin1'));
-    }
-    const upload = state.uploads[key];
-    if (!upload) return fail(404, 'itemNotFound');
-    if (call.method === 'DELETE') {
-      delete state.uploads[key];
-      return ok(null, 204);
-    }
-    const status = () => ({ expirationDateTime: '2026-02-01T00:00:00Z', nextExpectedRanges: [`${upload.received.length}-`] });
-    if (call.method === 'GET') return ok(status());
-    const [, start, end, total] = /^bytes (\d+)-(\d+)\/(\d+)$/.exec(call.headers['content-range'] ?? '')?.map(Number) ?? [];
-    const bytes = toLatin1(call.body);
-    if (start === undefined || end === undefined || total === undefined || end - start + 1 !== bytes.length) return fail(400, 'invalidRequest');
-    if (start !== upload.received.length) return fail(416, 'invalidRange');
-    if (end + 1 < total && bytes.length % FRAGMENT !== 0) return fail(400, 'invalidRequest');
-    upload.received += bytes;
-    if (upload.received.length < total) return ok(status(), 202);
-    const written = write(upload.parentId, upload.name, upload.received, upload.conflict);
-    if (!written) return conflict();
-    delete state.uploads[key];
-    return ok(describe(written), 201);
+    const node = kind === 'dl' ? byId(decodeURIComponent(rawKey)) : undefined;
+    if (!node) return fail(404, 'itemNotFound');
+    const all = [node.content, ...node.versions];
+    const content = version ? all[all.length - Number.parseInt(version, 10)] : node.content;
+    return content === undefined ? fail(404, 'itemNotFound') : new Response(Buffer.from(content, 'latin1'));
   }
 
   const fetch = (async (input: string | URL | Request, init: RequestInit = {}) => {
@@ -323,10 +379,7 @@ export function createFakeDrive(state: FakeState = newState(), { pageSize = 100 
 
   /** Changes a file as another device would. */
   function edit(path: string, content: string): void {
-    const node = byPath(path)!;
-    node.versions.unshift(node.content);
-    node.content = content;
-    touch(node);
+    replaceContent(byPath(path)!, content);
   }
 
   return {

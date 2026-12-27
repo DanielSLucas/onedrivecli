@@ -3,22 +3,21 @@ import { readdir, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { readPrivateFile, writePrivateFile } from '../auth/secrets-file.ts';
 import { accountDir } from '../runtime/paths.ts';
-import type { Destination } from '../graph/changes.ts';
+import type { Destination } from '../onedrive/changes.ts';
+import type { PartialUpload } from '../onedrive/uploads.ts';
 
 /** `rename` keeps both files; `replace` keeps the old content as a previous version. */
 export const CONFLICT_CHOICES = ['fail', 'rename', 'replace'] as const;
 export type ConflictChoice = (typeof CONFLICT_CHOICES)[number];
 
 /** An unfinished large upload, kept so that repeating the command resumes it. */
-export interface UploadSession {
+export interface UploadSession extends PartialUpload {
   id: string;
   localPath: string;
   size: number;
   modifiedMs: number;
   destination: Destination;
   conflict: ConflictChoice;
-  /** Secret: anyone who has it can write to this upload. Never shown. */
-  uploadUrl: string;
   createdAt: string;
   expiresAt: string | null;
 }

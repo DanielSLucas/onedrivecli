@@ -1,10 +1,10 @@
 import type { DatabaseSync } from 'node:sqlite';
 import { CliError } from '../errors.ts';
-import { listChanges, listingUrl, needsNewListing, type ChangePage } from '../graph/delta.ts';
-import { errorStatus, type GraphClient } from '../graph/client.ts';
-import { getDrive } from '../graph/drive.ts';
-import { isFolder, locate, MY_DRIVE, pathSegments } from '../graph/items.ts';
-import type { Checkpoint } from '../models.ts';
+import { listChanges, listingUrl, needsNewListing, type ChangePage } from '../onedrive/delta.ts';
+import { errorStatus, type OneDriveClient } from '../onedrive/client.ts';
+import { getDrive } from '../onedrive/drive.ts';
+import { isFolder, locate, MY_DRIVE, pathSegments } from '../onedrive/items.ts';
+import type { Checkpoint, DriveItem } from '../models.ts';
 import { deleteCheckpointInTransaction, getCheckpoint, listCheckpoints, nextListing, upsertCheckpointInTransaction } from '../store/checkpoints.ts';
 import { transaction } from '../store/database.ts';
 import { findDeletedWith, findOrphans, findUnlisted, getItem, markDeletedInTransaction, markRestoredInTransaction, mayBeInside, pathKey, upsertItemInTransaction } from '../store/items.ts';
@@ -25,7 +25,7 @@ export type SyncSleep = (ms: number, signal?: AbortSignal) => Promise<void>;
 
 export interface SyncOptions {
   db: DatabaseSync;
-  client: GraphClient;
+  client: OneDriveClient;
   /** Folder to mirror, as the user named it; `/` for the whole drive. */
   folder: string;
   now: () => Date;
@@ -108,13 +108,25 @@ async function runSyncPass({ db, client, folder: target, now, log, emit, signal 
   const saved = getCheckpoint(db, item.id);
   let checkpoint: Omit<Checkpoint, 'updatedAt'> = saved ?? { folderId: item.id, driveId, path, link: listingUrl(ref), listing: nextListing(db), isListing: true };
   checkpoint.path = path; // It may have been renamed.
+  // The folder may be renamed while its pages come: its items are inside under any path it had meanwhile.
+  const paths = [path];
+  async function followRename(page: ChangePage): Promise<void> {
+    if (!page.changes.some((change) => !change.deleted && isOutside(change.item, paths))) return;
+    try {
+      const { item: current } = await locate(client, `id:${item.id}`);
+      if (current.path !== null && !paths.includes(current.path)) paths.push(checkpoint.path = current.path);
+    } catch (error) {
+      if (errorStatus(error) !== 404) throw error; // Deleted meanwhile: the next sync settles it.
+    }
+  }
   let items = 0;
   let restarted = false;
 
   for (;;) {
     try {
       for await (const page of listChanges(client, checkpoint.link)) {
-        const applied = applyPage(db, checkpoint, page, now());
+        await followRename(page);
+        const applied = applyPage(db, checkpoint, page, paths, now());
         checkpoint = applied.checkpoint;
         items += page.changes.length;
         report(applied.events);
@@ -141,7 +153,7 @@ type ItemEvent = Extract<SyncEvent, { type: ItemEventType }>;
  * Folders synced before under this name (or id) that are not the one there now: they were renamed, so they
  * get their new path, or deleted, so what they held is marked deleted and they are no longer synced.
  */
-async function settleReplacedFolders(db: DatabaseSync, client: GraphClient, target: string, currentId: string | null, at: Date): Promise<ItemEvent[]> {
+async function settleReplacedFolders(db: DatabaseSync, client: OneDriveClient, target: string, currentId: string | null, at: Date): Promise<ItemEvent[]> {
   const key = pathKey(target.startsWith('id:') ? target : `/${pathSegments(target).join('/')}`);
   const events: ItemEvent[] = [];
   for (const checkpoint of listCheckpoints(db)) {
@@ -165,8 +177,13 @@ async function settleReplacedFolders(db: DatabaseSync, client: GraphClient, targ
   return events;
 }
 
+/** After the first listing, the feed of a folder also brings the folders above it and changes elsewhere in the drive. */
+function isOutside({ path }: DriveItem, folders: string[]): boolean {
+  return path !== null && !folders.some((folder) => pathKey(`${path}/`).startsWith(pathKey(folder === '/' ? '/' : `${folder}/`)));
+}
+
 /** Stores one page and the point to continue from in the same transaction, so a crash loses or repeats nothing. */
-function applyPage(db: DatabaseSync, checkpoint: Omit<Checkpoint, 'updatedAt'>, page: ChangePage, at: Date): { checkpoint: Omit<Checkpoint, 'updatedAt'>; events: ItemEvent[] } {
+function applyPage(db: DatabaseSync, checkpoint: Omit<Checkpoint, 'updatedAt'>, page: ChangePage, paths: string[], at: Date): { checkpoint: Omit<Checkpoint, 'updatedAt'>; events: ItemEvent[] } {
   const time = at.toISOString();
   const changed = new Map<string, ItemEventType>();
   const next = { ...checkpoint, link: page.link, isListing: checkpoint.isListing && !page.isLast };
@@ -184,9 +201,10 @@ function applyPage(db: DatabaseSync, checkpoint: Omit<Checkpoint, 'updatedAt'>, 
 
   transaction(db, () => {
     for (const change of page.changes) {
-      if (change.deleted) {
-        // A move out of the folder is also reported as a deletion.
-        if (mayBeInside(db, change.id, checkpoint.folderId)) remove(change.id);
+      if (change.deleted || isOutside(change.item, paths)) {
+        // Moved out, or never here; another synced folder may hold it now.
+        const id = change.deleted ? change.id : change.item.id;
+        if (mayBeInside(db, id, checkpoint.folderId)) remove(id);
         continue;
       }
       const before = getItem(db, change.item.id);

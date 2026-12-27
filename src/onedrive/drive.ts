@@ -1,6 +1,7 @@
 import { CliError } from '../errors.ts';
 import type { Drive } from '../models.ts';
-import type { GraphClient } from './client.ts';
+import type { OneDriveClient } from './client.ts';
+import { MY_DRIVE } from './items.ts';
 
 interface RawDrive {
   id?: string;
@@ -11,8 +12,8 @@ interface RawDrive {
 }
 
 /** The signed-in user's OneDrive: owner and quota. */
-export async function getDrive(client: GraphClient): Promise<Drive> {
-  const raw = await client.json<RawDrive | null>('/me/drive');
+export async function getDrive(client: OneDriveClient): Promise<Drive> {
+  const raw = await client.json<RawDrive | null>(MY_DRIVE);
   if (!raw?.id) throw new CliError('remote', 'OneDrive returned an unexpected drive description.');
   return {
     id: raw.id,

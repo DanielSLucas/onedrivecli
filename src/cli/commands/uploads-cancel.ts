@@ -3,7 +3,7 @@ import { createSessionStore } from '../../transfer/sessions.ts';
 import { cancelUpload } from '../../transfer/upload.ts';
 import type { Command } from '../command.ts';
 import { argument } from '../input.ts';
-import { graphClient } from '../session.ts';
+import { oneDriveClient } from '../session.ts';
 
 const command: Command<{ cancelled: string }> = {
   name: 'uploads cancel',
@@ -17,7 +17,7 @@ const command: Command<{ cancelled: string }> = {
     const sessions = createSessionStore(ctx.home, ctx.account);
     const session = await sessions.get(id);
     if (!session) throw new CliError('not_found', 'There is no interrupted upload with that id.');
-    await cancelUpload(graphClient(ctx), sessions, session);
+    await cancelUpload(oneDriveClient(ctx), sessions, session);
     return { cancelled: id };
   },
 };

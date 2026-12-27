@@ -1,4 +1,4 @@
-import { listItems, take } from '../../graph/items.ts';
+import { listItems, take } from '../../onedrive/items.ts';
 import type { DriveItem } from '../../models.ts';
 import { databasePath } from '../../runtime/paths.ts';
 import { openDatabase } from '../../store/database.ts';
@@ -6,7 +6,7 @@ import { recentFiles } from '../../store/items.ts';
 import type { Command } from '../command.ts';
 import { positiveInteger } from '../input.ts';
 import { renderItemPaths } from '../output.ts';
-import { graphClient } from '../session.ts';
+import { oneDriveClient } from '../session.ts';
 
 const command: Command<DriveItem[]> = {
   name: 'recent',
@@ -28,8 +28,8 @@ const command: Command<DriveItem[]> = {
         db.close();
       }
     }
-    const items = await take(listItems(graphClient(ctx), '/me/drive/recent'), limit);
-    if (items.length === 0) ctx.log('OneDrive listed nothing. Microsoft is retiring this list; after a sync, "onedrivecli recent --offline" shows the last modified files.');
+    const items = await take(listItems(oneDriveClient(ctx), '/drive/recent'), limit);
+    if (items.length === 0) ctx.log('OneDrive listed nothing. After a sync, "onedrivecli recent --offline" shows the last modified files.');
     return items;
   },
   render: renderItemPaths,

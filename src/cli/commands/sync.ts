@@ -6,7 +6,7 @@ import { acquireSyncLock } from '../../sync/lock.ts';
 import { emitSyncError, runSync, runSyncFollow, type SyncResult } from '../../sync/runner.ts';
 import type { Command } from '../command.ts';
 import { positiveInteger, text } from '../input.ts';
-import { graphClient, signedInAccount } from '../session.ts';
+import { oneDriveClient, signedInAccount } from '../session.ts';
 
 const MAX_INTERVAL_SECONDS = 24 * 60 * 60;
 
@@ -40,7 +40,7 @@ const command: Command<SyncResult> = {
     let db: ReturnType<typeof openDatabase> | null = null;
     let releaseLock: (() => void) | null = null;
     try {
-      const client = graphClient(ctx, {
+      const client = oneDriveClient(ctx, {
         async sleep(ms) {
           await sleepUntilAbort(ms, controller.signal);
           if (controller.signal.aborted) throw new CliError('rate_limited', 'Interrupted while OneDrive was throttling requests.');

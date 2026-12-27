@@ -4,7 +4,7 @@ import { CliError } from '../../errors.ts';
 import type { Account } from '../../models.ts';
 import { accountDir } from '../../runtime/paths.ts';
 import type { Command } from '../command.ts';
-import { graphClient, secretStore, signedInAccount } from '../session.ts';
+import { oneDriveClient, secretStore, signedInAccount } from '../session.ts';
 
 const command: Command<Account & { secretStore: string }> = {
   name: 'auth',
@@ -20,7 +20,7 @@ const command: Command<Account & { secretStore: string }> = {
     if (!login.refreshToken) throw new CliError('auth_required', 'Microsoft returned no refresh token; the login cannot be kept.');
 
     // Proves the login reaches OneDrive before saving it.
-    const account = await signedInAccount(ctx, graphClient(ctx, { store, login }));
+    const account = await signedInAccount(ctx, oneDriveClient(ctx, { store, login }));
     // System stores keep nothing here, but the other commands know an account by its directory.
     mkdirSync(accountDir(ctx.home, ctx.account), { recursive: true, mode: 0o700 });
     await store.set(ctx.account, login.refreshToken);

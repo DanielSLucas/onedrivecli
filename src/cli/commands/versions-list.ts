@@ -1,10 +1,10 @@
-import { locateFile } from '../../graph/items.ts';
-import { listVersions } from '../../graph/versions.ts';
+import { locateFile } from '../../onedrive/items.ts';
+import { listVersions } from '../../onedrive/versions.ts';
 import type { FileVersion } from '../../models.ts';
 import type { Command } from '../command.ts';
 import { argument, TARGET_HELP } from '../input.ts';
 import { formatBytes, table } from '../output.ts';
-import { graphClient } from '../session.ts';
+import { oneDriveClient } from '../session.ts';
 
 const command: Command<FileVersion[]> = {
   name: 'versions list',
@@ -14,7 +14,7 @@ const command: Command<FileVersion[]> = {
   maxPositionals: 1,
   mutates: false,
   async run(ctx, input) {
-    const client = graphClient(ctx);
+    const client = oneDriveClient(ctx);
     return listVersions(client, (await locateFile(client, argument(input, 0, 'the file'))).content);
   },
   render: (versions) => table(versions.map(({ id, size, modifiedAt, modifiedBy, isCurrent }) => ({ id, size: formatBytes(size), modifiedAt, modifiedBy, current: isCurrent ? 'yes' : '' }))),

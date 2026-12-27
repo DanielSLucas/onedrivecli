@@ -1,5 +1,5 @@
 import { CliError } from '../errors.ts';
-import type { Session } from '../graph/client.ts';
+import type { Session } from '../onedrive/client.ts';
 import { refreshAccessToken, type TokenSet } from './devicecode.ts';
 import type { SecretStore } from './secrets.ts';
 
@@ -19,7 +19,7 @@ export interface SessionDeps {
 }
 
 /**
- * Microsoft Graph credentials for one account, cached for the life of the process. Every refresh rotates
+ * OneDrive credentials for one account, cached for the life of the process. Every refresh rotates
  * the refresh token and saves the new one, unless `persistRotation` is false. A missing or rejected login is `auth_required`.
  */
 export function createSession({ account, store, fetch, clientId, now = () => new Date(), login, persistRotation = true }: SessionDeps): Session {

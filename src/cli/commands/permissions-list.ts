@@ -1,10 +1,10 @@
-import { locate } from '../../graph/items.ts';
-import { listPermissions } from '../../graph/permissions.ts';
+import { locate } from '../../onedrive/items.ts';
+import { listPermissions } from '../../onedrive/permissions.ts';
 import type { Permission } from '../../models.ts';
 import type { Command } from '../command.ts';
 import { argument, TARGET_HELP } from '../input.ts';
 import { renderPermissions } from '../output.ts';
-import { graphClient } from '../session.ts';
+import { oneDriveClient } from '../session.ts';
 
 const command: Command<Permission[]> = {
   name: 'permissions list',
@@ -14,7 +14,7 @@ const command: Command<Permission[]> = {
   maxPositionals: 1,
   mutates: false,
   async run(ctx, input) {
-    const client = graphClient(ctx);
+    const client = oneDriveClient(ctx);
     return listPermissions(client, (await locate(client, argument(input, 0, 'the item'))).content);
   },
   render: renderPermissions,

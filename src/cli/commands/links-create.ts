@@ -1,10 +1,10 @@
 import { CliError } from '../../errors.ts';
-import { locate, refuseRoot } from '../../graph/items.ts';
-import { createLink, LINK_SCOPES, LINK_TYPES } from '../../graph/permissions.ts';
+import { locate, refuseRoot } from '../../onedrive/items.ts';
+import { createLink, LINK_SCOPES, LINK_TYPES } from '../../onedrive/permissions.ts';
 import type { Permission } from '../../models.ts';
 import type { Command } from '../command.ts';
 import { argument, choice, TARGET_HELP, text, timestamp } from '../input.ts';
-import { graphClient } from '../session.ts';
+import { oneDriveClient } from '../session.ts';
 
 const command: Command<Permission> = {
   name: 'links create',
@@ -14,7 +14,7 @@ const command: Command<Permission> = {
   options: { type: { type: 'string' }, scope: { type: 'string' }, expires: { type: 'string' }, 'password-env': { type: 'string' } },
   optionHelp: {
     type: { valueName: 'TYPE', description: 'view (default), edit, or embed for a web page (files only).' },
-    scope: { valueName: 'SCOPE', description: 'anonymous (default): anyone with the link; users: only people you invite.' },
+    scope: { valueName: 'SCOPE', description: 'anonymous (default): anyone with the link; users: only people you invite (not for embed).' },
     expires: { valueName: 'ISO', description: 'When the link stops working. Needs a paid plan.' },
     'password-env': { valueName: 'VAR', description: 'Environment variable with the link password. Needs a paid plan.' },
   },
@@ -28,7 +28,8 @@ const command: Command<Permission> = {
     const variable = text(input, 'password-env');
     const password = variable === undefined ? undefined : ctx.env[variable];
     if (variable !== undefined && !password) throw new CliError('usage', `The environment variable ${variable} is empty or not set.`);
-    const client = graphClient(ctx);
+    if (type === 'embed' && scope === 'users') throw new CliError('usage', 'An embed link is always public: it cannot be limited to invited people.');
+    const client = oneDriveClient(ctx);
     const { item, content } = await locate(client, target);
     refuseRoot(item);
     return createLink(client, content, { type, scope, ...(password ? { password } : {}), ...(expiresAt ? { expiresAt } : {}) });

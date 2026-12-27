@@ -1,8 +1,8 @@
 import { constants } from 'node:fs';
 import { access, stat } from 'node:fs/promises';
 import { CliError, type ErrorCode } from '../errors.ts';
-import type { GraphClient } from '../graph/client.ts';
-import { getDrive } from '../graph/drive.ts';
+import type { OneDriveClient } from '../onedrive/client.ts';
+import { getDrive } from '../onedrive/drive.ts';
 import { accountDir } from '../runtime/paths.ts';
 import type { SecretStore } from './secrets.ts';
 
@@ -19,7 +19,7 @@ export interface DoctorDeps {
   home: string;
   nodeVersion: string;
   createSecretStore: () => SecretStore;
-  createClient: (store: SecretStore) => GraphClient;
+  createClient: (store: SecretStore) => OneDriveClient;
   log: (message: string) => void;
 }
 

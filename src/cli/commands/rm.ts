@@ -1,10 +1,10 @@
 import { CliError } from '../../errors.ts';
-import { deleteItem } from '../../graph/changes.ts';
-import { locate, refuseRoot } from '../../graph/items.ts';
+import { deleteItem } from '../../onedrive/changes.ts';
+import { locate, refuseRoot } from '../../onedrive/items.ts';
 import type { DriveItem } from '../../models.ts';
 import type { Command } from '../command.ts';
 import { argument, TARGET_HELP } from '../input.ts';
-import { graphClient } from '../session.ts';
+import { oneDriveClient } from '../session.ts';
 
 const command: Command<{ removed: Pick<DriveItem, 'id' | 'ref' | 'name' | 'path' | 'kind'> }> = {
   name: 'rm',
@@ -18,7 +18,7 @@ const command: Command<{ removed: Pick<DriveItem, 'id' | 'ref' | 'name' | 'path'
   async run(ctx, input) {
     const target = argument(input, 0, 'the item');
     if (input.values.yes !== true) throw new CliError('usage', 'Missing --yes: confirm moving the item to the recycle bin.');
-    const client = graphClient(ctx);
+    const client = oneDriveClient(ctx);
     const { item, ref } = await locate(client, target);
     refuseRoot(item);
     await deleteItem(client, ref);

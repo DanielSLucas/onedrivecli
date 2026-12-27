@@ -28,7 +28,7 @@ export function tokenResponse(accessToken: string, refreshToken: string | null, 
 export const TOKEN_ROUTE: FakeRoute = { method: 'POST', url: TOKEN_URL, json: tokenResponse('test-access', 'rotated-refresh') };
 
 export const DRIVE_ROUTE: FakeRoute = {
-  url: 'https://graph.microsoft.com/v1.0/me/drive',
+  url: 'https://my.microsoftpersonalcontent.com/_api/v2.0/drive',
   json: {
     id: 'drive-1', driveType: 'personal', webUrl: 'https://onedrive.example.com/',
     owner: { user: { id: 'user-1', displayName: 'Alice Example' } },

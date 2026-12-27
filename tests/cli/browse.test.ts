@@ -83,11 +83,11 @@ test('shared folders of another drive work through their shortcut, and every pri
   const revoked = { ...shortcut, id: 'S!2', name: 'Revoked', remoteItem: { ...shortcut.remoteItem, id: 'D2!9' } };
   const answers: Record<string, Response> = {};
   drive.hooks.intercept = ({ url }) => {
-    const path = decodeURIComponent(new URL(url).pathname).slice('/v1.0'.length);
+    const path = decodeURIComponent(new URL(url).pathname).slice('/_api/v2.0'.length);
     Object.assign(answers, {
-      '/me/drive/items/ROOT/children': answer({ value: [revoked, shortcut] }),
-      '/me/drive/root:/Team': answer(shortcut),
-      '/me/drive/items/S!1': answer(shortcut),
+      '/drive/items/ROOT/children': answer({ value: [revoked, shortcut] }),
+      '/drive/root:/Team': answer(shortcut),
+      '/drive/items/S!1': answer(shortcut),
       '/drives/drive-2/items/D2!1/children': answer({ value: [plan] }),
       '/drives/drive-2/items/D2!9/children': answer({ error: { code: 'accessDenied' } }, 403),
       '/drives/drive-2/items/D2!1:/the  plan.txt': answer(plan),

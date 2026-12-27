@@ -1,6 +1,8 @@
+import { CliError } from '../errors.ts';
 import type { Permission } from '../models.ts';
-import type { GraphClient } from './client.ts';
+import type { OneDriveClient } from './client.ts';
 import { refUrl, type ItemRef } from './items.ts';
+import { listItemUrl, siteItem } from './site.ts';
 
 interface RawIdentity {
   user?: { displayName?: string; email?: string };
@@ -43,25 +45,45 @@ export interface InviteOptions {
   expiresAt?: string;
 }
 
-export async function listPermissions(client: GraphClient, item: ItemRef): Promise<Permission[]> {
+export async function listPermissions(client: OneDriveClient, item: ItemRef): Promise<Permission[]> {
   const permissions: Permission[] = [];
   for await (const page of client.pages<RawPermission>(`${refUrl(item)}/permissions`)) permissions.push(...page.items.map(toPermission));
   return permissions;
 }
 
-/** Creates a sharing link, or returns the one this application already made with the same settings. */
-export async function createLink(client: GraphClient, item: ItemRef, { type, scope, password, expiresAt }: LinkOptions): Promise<Permission> {
-  const body = {
-    type,
+/** `linkKind` of the sharing dialog. Only a flexible link can have a password or be limited to invited people. */
+const LINK_KIND = { view: 4, edit: 5, flexible: 6 } as const;
+const LINK_ROLE = { view: 1, edit: 2 } as const;
+const LINK_SCOPE = { anonymous: 0, users: 2 } as const;
+
+/** Creates a sharing link, or returns the item's link with the same settings. */
+export async function createLink(client: OneDriveClient, item: ItemRef, { type, scope, password, expiresAt }: LinkOptions): Promise<Permission> {
+  if (type === 'embed') {
     // Embed links are always public and take no scope.
-    ...(type === 'embed' ? {} : { scope }),
-    ...(password ? { password } : {}),
-    ...(expiresAt ? { expirationDateTime: expiresAt } : {}),
+    const body = { type, ...(password ? { password } : {}), ...(expiresAt ? { expirationDateTime: expiresAt } : {}) };
+    return toPermission(await client.json<RawPermission>(`${refUrl(item)}/createLink`, { method: 'POST', body }));
+  }
+  const settings = {
+    linkKind: password || scope === 'users' ? LINK_KIND.flexible : LINK_KIND[type],
+    role: LINK_ROLE[type],
+    scope: LINK_SCOPE[scope],
+    allowAnonymousAccess: scope === 'anonymous',
+    restrictShareMembership: scope === 'users',
+    trackLinkUsers: false,
+    expiration: expiresAt ?? null,
+    updatePassword: password !== undefined,
+    password: password ?? '',
+    nav: '',
   };
-  return toPermission(await client.json<RawPermission>(`${refUrl(item)}/createLink`, { method: 'POST', body }));
+  const url = listItemUrl(await siteItem(client, item), 'ShareLink');
+  const created = await client.json<{ sharingLinkInfo?: { ShareId?: string } } | null>(url, { method: 'POST', body: { request: { createLink: true, settings } } });
+  const id = created?.sharingLinkInfo?.ShareId;
+  const permission = id ? (await listPermissions(client, item)).find((candidate) => candidate.id.toLowerCase() === id.toLowerCase()) : undefined;
+  if (!permission?.link) throw new CliError('remote', 'OneDrive did not confirm the sharing link; see "onedrivecli permissions list".');
+  return permission;
 }
 
-export async function invite(client: GraphClient, item: ItemRef, { emails, role, notify, message, expiresAt }: InviteOptions): Promise<Permission[]> {
+export async function invite(client: OneDriveClient, item: ItemRef, { emails, role, notify, message, expiresAt }: InviteOptions): Promise<Permission[]> {
   const body = {
     recipients: emails.map((email) => ({ email })),
     roles: [role],
@@ -74,11 +96,11 @@ export async function invite(client: GraphClient, item: ItemRef, { emails, role,
   return (response?.value ?? []).map(toPermission);
 }
 
-export async function updatePermission(client: GraphClient, item: ItemRef, id: string, role: Role): Promise<Permission> {
+export async function updatePermission(client: OneDriveClient, item: ItemRef, id: string, role: Role): Promise<Permission> {
   return toPermission(await client.json<RawPermission>(permissionUrl(item, id), { method: 'PATCH', body: { roles: [role] } }));
 }
 
-export async function removePermission(client: GraphClient, item: ItemRef, id: string): Promise<void> {
+export async function removePermission(client: OneDriveClient, item: ItemRef, id: string): Promise<void> {
   await client.request(permissionUrl(item, id), { method: 'DELETE' });
 }
 

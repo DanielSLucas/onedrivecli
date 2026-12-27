@@ -1,4 +1,4 @@
-import type { Session } from '../../src/graph/client.ts';
+import type { Session } from '../../src/onedrive/client.ts';
 
 export interface FakeRoute {
   method?: string;

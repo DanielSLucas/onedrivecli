@@ -1,11 +1,11 @@
 import { CliError } from '../../errors.ts';
-import { locate } from '../../graph/items.ts';
-import { ROLES, updatePermission } from '../../graph/permissions.ts';
+import { locate } from '../../onedrive/items.ts';
+import { ROLES, updatePermission } from '../../onedrive/permissions.ts';
 import type { Permission } from '../../models.ts';
 import type { Command } from '../command.ts';
 import { argument, choice, TARGET_HELP } from '../input.ts';
 import { renderPermissions } from '../output.ts';
-import { graphClient } from '../session.ts';
+import { oneDriveClient } from '../session.ts';
 
 const command: Command<Permission> = {
   name: 'permissions update',
@@ -21,7 +21,7 @@ const command: Command<Permission> = {
     const id = argument(input, 1, 'the permission id');
     if (input.values.role === undefined) throw new CliError('usage', 'Missing --role: read or write.');
     const role = choice(input, 'role', ROLES, 'read');
-    const client = graphClient(ctx);
+    const client = oneDriveClient(ctx);
     return updatePermission(client, (await locate(client, target)).content, id, role);
   },
   render: (permission) => renderPermissions([permission]),

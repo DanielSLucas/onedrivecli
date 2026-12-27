@@ -1,11 +1,11 @@
 import { CliError } from '../../errors.ts';
-import { createFolder, ensureFolder, requireFolder } from '../../graph/changes.ts';
-import { MY_DRIVE, pathSegments, type Located } from '../../graph/items.ts';
+import { createFolder, ensureFolder, requireFolder } from '../../onedrive/changes.ts';
+import { MY_DRIVE, pathSegments, type Located } from '../../onedrive/items.ts';
 import type { DriveItem } from '../../models.ts';
 import type { Command } from '../command.ts';
 import { argument } from '../input.ts';
 import { renderItem } from '../output.ts';
-import { graphClient } from '../session.ts';
+import { oneDriveClient } from '../session.ts';
 
 const command: Command<DriveItem> = {
   name: 'mkdir',
@@ -20,7 +20,7 @@ const command: Command<DriveItem> = {
     const segments = pathSegments(argument(input, 0, 'the folder path'));
     const name = segments.pop();
     if (!name) throw new CliError('usage', 'The root folder always exists; pass the path of a new folder.');
-    const client = graphClient(ctx);
+    const client = oneDriveClient(ctx);
     if (input.values.parents !== true) return (await createFolder(client, await requireFolder(client, `/${segments.join('/')}`), name)).item;
     let folder: Located | null = null;
     for (const segment of [...segments, name]) folder = await ensureFolder(client, folder?.content ?? { drive: MY_DRIVE, id: 'root' }, segment);

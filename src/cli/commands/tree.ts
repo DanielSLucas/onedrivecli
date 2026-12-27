@@ -1,11 +1,11 @@
 import { CliError } from '../../errors.ts';
-import { errorStatus } from '../../graph/client.ts';
-import { isFolder, listChildren, locate, type ItemRef } from '../../graph/items.ts';
+import { errorStatus } from '../../onedrive/client.ts';
+import { isFolder, listChildren, locate, type ItemRef } from '../../onedrive/items.ts';
 import type { DriveItem } from '../../models.ts';
 import type { Command } from '../command.ts';
 import { optionalArgument, positiveInteger, TARGET_HELP } from '../input.ts';
 import { displayName } from '../output.ts';
-import { graphClient } from '../session.ts';
+import { oneDriveClient } from '../session.ts';
 
 /** `depth` is 1 for the folder's own children. */
 type TreeItem = DriveItem & { depth: number };
@@ -21,7 +21,7 @@ const command: Command<TreeItem[]> = {
   mutates: false,
   async run(ctx, input) {
     const maxDepth = positiveInteger(input, 'depth', 3);
-    const client = graphClient(ctx);
+    const client = oneDriveClient(ctx);
     const start = await locate(client, optionalArgument(input, 0, 'the folder') ?? '/');
     if (!isFolder(start.item)) throw new CliError('usage', 'That item is not a folder; use "onedrivecli stat" to see it.');
     const items: TreeItem[] = [];

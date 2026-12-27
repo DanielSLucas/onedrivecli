@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { createGraphClient } from '../../src/graph/client.ts';
+import { createOneDriveClient } from '../../src/onedrive/client.ts';
 import { openDatabase } from '../../src/store/database.ts';
 import { getItem, searchItems } from '../../src/store/items.ts';
 import { listCheckpoints } from '../../src/store/checkpoints.ts';
@@ -11,7 +11,7 @@ import { createFakeDrive, newState } from '../helpers/fake-drive.ts';
 
 function setup(pageSize = 100) {
   const drive = createFakeDrive(newState(), { pageSize });
-  const client = createGraphClient({ fetch: drive.fetch, session: { headers: async () => ({ authorization: 'Bearer test-access' }) }, sleep: async () => {}, maxRetries: 0 });
+  const client = createOneDriveClient({ fetch: drive.fetch, session: { headers: async () => ({ authorization: 'Bearer test-access' }) }, sleep: async () => {}, maxRetries: 0 });
   const db = openDatabase(':memory:');
   let events: SyncEvent[] = [];
   const options = { db, client, now: () => new Date('2026-01-03T00:00:00Z'), log: () => {}, emit: (event: SyncEvent) => { events.push(event); } };
@@ -105,7 +105,7 @@ test('overlapping folders do not lose items moved between them', async () => {
 test('the store refuses items of a second OneDrive', async () => {
   const { drive, sync } = setup();
   await sync();
-  drive.hooks.intercept = ({ url }) => (url.endsWith('/me/drive/root')
+  drive.hooks.intercept = ({ url }) => (url.endsWith('/drive/root')
     ? new Response(JSON.stringify({ id: 'OTHER', root: {}, folder: {}, parentReference: { driveId: 'drive-9' } })) : undefined);
   await assert.rejects(sync(), { code: 'usage' });
 });

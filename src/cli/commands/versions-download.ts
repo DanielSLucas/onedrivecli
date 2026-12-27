@@ -1,9 +1,9 @@
-import { locateFile } from '../../graph/items.ts';
-import { findVersion, versionContentUrl } from '../../graph/versions.ts';
+import { locateFile } from '../../onedrive/items.ts';
+import { findVersion, versionContentUrl } from '../../onedrive/versions.ts';
 import { downloadFile, localTarget, type SavedFile } from '../../transfer/download.ts';
 import type { Command } from '../command.ts';
 import { argument, TARGET_HELP, text } from '../input.ts';
-import { graphClient } from '../session.ts';
+import { oneDriveClient } from '../session.ts';
 
 const command: Command<SavedFile> = {
   name: 'versions download',
@@ -21,7 +21,7 @@ const command: Command<SavedFile> = {
     const target = argument(input, 0, 'the file');
     const id = argument(input, 1, 'the version id');
     const out = text(input, 'out');
-    const client = graphClient(ctx);
+    const client = oneDriveClient(ctx);
     const { item, content } = await locateFile(client, target);
     const version = await findVersion(client, content, id);
     return downloadFile(client, versionContentUrl(content, version), localTarget(out, item.name), { overwrite: input.values.force === true, size: version.size });

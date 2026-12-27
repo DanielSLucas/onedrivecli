@@ -3,7 +3,7 @@ import { mkdirSync, rmSync, statSync } from 'node:fs';
 import { open, rename, rm } from 'node:fs/promises';
 import { basename, dirname, join, resolve } from 'node:path';
 import { CliError } from '../errors.ts';
-import type { GraphClient } from '../graph/client.ts';
+import type { OneDriveClient } from '../onedrive/client.ts';
 import { localError, onInterrupt } from '../runtime/local-files.ts';
 
 /** A transfer that receives nothing for this long is dead. */
@@ -26,7 +26,7 @@ export interface DownloadOptions {
  * Saves the content behind `contentUrl` (`…/content`) as `path`. It is written next to the target and
  * renamed at the end, so an interrupted download never leaves a partial file under the final name.
  */
-export async function downloadFile(client: GraphClient, contentUrl: string, path: string, { overwrite, size, stallMs = STALL_MS }: DownloadOptions): Promise<SavedFile> {
+export async function downloadFile(client: OneDriveClient, contentUrl: string, path: string, { overwrite, size, stallMs = STALL_MS }: DownloadOptions): Promise<SavedFile> {
   assertFree(path, overwrite);
   makeDirectory(dirname(path));
   const redirect = await client.request(contentUrl);

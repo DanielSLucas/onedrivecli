@@ -1,10 +1,10 @@
-import { moveItem, resolveDestination } from '../../graph/changes.ts';
-import { locate, refuseRoot } from '../../graph/items.ts';
+import { moveItem, resolveDestination } from '../../onedrive/changes.ts';
+import { locate, refuseRoot } from '../../onedrive/items.ts';
 import type { DriveItem } from '../../models.ts';
 import type { Command } from '../command.ts';
 import { argument, TARGET_HELP } from '../input.ts';
 import { renderItem } from '../output.ts';
-import { graphClient } from '../session.ts';
+import { oneDriveClient } from '../session.ts';
 
 const command: Command<DriveItem> = {
   name: 'mv',
@@ -16,7 +16,7 @@ const command: Command<DriveItem> = {
   async run(ctx, input) {
     const source = argument(input, 0, 'the item');
     const target = argument(input, 1, 'the destination');
-    const client = graphClient(ctx);
+    const client = oneDriveClient(ctx);
     const { item, ref } = await locate(client, source);
     refuseRoot(item);
     return moveItem(client, ref, await resolveDestination(client, target, item.name, item.id));

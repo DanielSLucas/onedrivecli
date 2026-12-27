@@ -1,9 +1,9 @@
-import { locate } from '../../graph/items.ts';
+import { locate } from '../../onedrive/items.ts';
 import type { DriveItem } from '../../models.ts';
 import type { Command } from '../command.ts';
 import { argument, TARGET_HELP } from '../input.ts';
 import { renderItem } from '../output.ts';
-import { graphClient } from '../session.ts';
+import { oneDriveClient } from '../session.ts';
 
 const command: Command<DriveItem> = {
   name: 'stat',
@@ -12,7 +12,7 @@ const command: Command<DriveItem> = {
   arguments: `<item>  ${TARGET_HELP}`,
   maxPositionals: 1,
   mutates: false,
-  run: async (ctx, input) => (await locate(graphClient(ctx), argument(input, 0, 'the item'))).item,
+  run: async (ctx, input) => (await locate(oneDriveClient(ctx), argument(input, 0, 'the item'))).item,
   render: renderItem,
 };
 

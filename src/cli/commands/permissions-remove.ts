@@ -1,9 +1,9 @@
 import { CliError } from '../../errors.ts';
-import { locate } from '../../graph/items.ts';
-import { removePermission } from '../../graph/permissions.ts';
+import { locate } from '../../onedrive/items.ts';
+import { removePermission } from '../../onedrive/permissions.ts';
 import type { Command } from '../command.ts';
 import { argument, TARGET_HELP } from '../input.ts';
-import { graphClient } from '../session.ts';
+import { oneDriveClient } from '../session.ts';
 
 const command: Command<{ removed: string }> = {
   name: 'permissions remove',
@@ -18,7 +18,7 @@ const command: Command<{ removed: string }> = {
     const target = argument(input, 0, 'the item');
     const id = argument(input, 1, 'the permission id');
     if (input.values.yes !== true) throw new CliError('usage', 'Missing --yes: confirm revoking the permission.');
-    const client = graphClient(ctx);
+    const client = oneDriveClient(ctx);
     await removePermission(client, (await locate(client, target)).content, id);
     return { removed: id };
   },

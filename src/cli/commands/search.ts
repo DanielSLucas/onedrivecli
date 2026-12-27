@@ -1,6 +1,8 @@
 import type { DatabaseSync } from 'node:sqlite';
 import { CliError } from '../../errors.ts';
-import { locate, pathSegments, searchItems, take } from '../../graph/items.ts';
+import { requireFolder } from '../../onedrive/changes.ts';
+import { pathSegments, take } from '../../onedrive/items.ts';
+import { searchItems } from '../../onedrive/search.ts';
 import type { DriveItem } from '../../models.ts';
 import { databasePath } from '../../runtime/paths.ts';
 import { openDatabase } from '../../store/database.ts';
@@ -8,13 +10,13 @@ import { findFolder, getItem, searchItems as searchStore } from '../../store/ite
 import type { Command } from '../command.ts';
 import { positiveInteger, text } from '../input.ts';
 import { renderItemPaths } from '../output.ts';
-import { graphClient } from '../session.ts';
+import { oneDriveClient } from '../session.ts';
 
 const command: Command<DriveItem[]> = {
   name: 'search',
-  summary: 'Search files and folders by name and content',
+  summary: 'Search files and folders by name',
   usage: '<query> [--in FOLDER] [--limit 50] [--offline]',
-  arguments: '<query>  Text to search for',
+  arguments: '<query>  Text to look for in the names',
   options: { in: { type: 'string' }, limit: { type: 'string' }, offline: { type: 'boolean' } },
   optionHelp: {
     in: { valueName: 'FOLDER', description: 'Search only inside this folder.' },
@@ -36,9 +38,9 @@ const command: Command<DriveItem[]> = {
         db.close();
       }
     }
-    const client = graphClient(ctx);
+    const client = oneDriveClient(ctx);
     if (folder === undefined) return take(searchItems(client, null, query), limit);
-    return take(searchItems(client, (await locate(client, folder)).content, query), limit);
+    return take(searchItems(client, await requireFolder(client, folder), query), limit);
   },
   render: renderItemPaths,
 };

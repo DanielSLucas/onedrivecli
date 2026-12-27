@@ -1,6 +1,6 @@
 import { runDoctor, type DoctorCheck } from '../../auth/doctor.ts';
 import type { Command } from '../command.ts';
-import { graphClient, secretStore } from '../session.ts';
+import { oneDriveClient, secretStore } from '../session.ts';
 
 const command: Command<DoctorCheck[]> = {
   name: 'doctor',
@@ -12,7 +12,7 @@ const command: Command<DoctorCheck[]> = {
       home: ctx.home,
       nodeVersion: process.versions.node,
       createSecretStore: () => secretStore(ctx),
-      createClient: (store) => graphClient(ctx, { store }),
+      createClient: (store) => oneDriveClient(ctx, { store }),
       log: ctx.log,
     });
   },

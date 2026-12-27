@@ -13,7 +13,7 @@ export const EXIT_CODES = {
 
 export type ErrorCode = keyof typeof EXIT_CODES;
 
-/** An expected failure. `message` is shown to the user; `details` goes to `--json` output (e.g. ambiguous candidates). */
+/** An expected failure. `message` is shown to the user; `details` goes to `--json` output (e.g. the HTTP status). */
 export class CliError extends Error {
   readonly code: ErrorCode;
   readonly details: unknown;

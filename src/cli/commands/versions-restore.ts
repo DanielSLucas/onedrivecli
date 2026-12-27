@@ -1,9 +1,9 @@
-import { locateFile } from '../../graph/items.ts';
-import { findVersion, restoreVersion } from '../../graph/versions.ts';
+import { locateFile } from '../../onedrive/items.ts';
+import { findVersion, restoreVersion } from '../../onedrive/versions.ts';
 import type { FileVersion } from '../../models.ts';
 import type { Command } from '../command.ts';
 import { argument, TARGET_HELP } from '../input.ts';
-import { graphClient } from '../session.ts';
+import { oneDriveClient } from '../session.ts';
 
 const command: Command<{ restored: FileVersion }> = {
   name: 'versions restore',
@@ -15,7 +15,7 @@ const command: Command<{ restored: FileVersion }> = {
   async run(ctx, input) {
     const target = argument(input, 0, 'the file');
     const id = argument(input, 1, 'the version id');
-    const client = graphClient(ctx);
+    const client = oneDriveClient(ctx);
     const { content } = await locateFile(client, target);
     const version = await findVersion(client, content, id);
     await restoreVersion(client, content, version);
