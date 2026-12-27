@@ -1,5 +1,5 @@
 import { CliError, EXIT_CODES, type ErrorCode } from '../errors.ts';
-import type { DriveItem } from '../models.ts';
+import type { DriveItem, Permission } from '../models.ts';
 
 /**
  * `--json` contract: stdout gets exactly one JSON document.
@@ -73,7 +73,8 @@ export function formatBytes(bytes: number | null): string {
   const units = ['B', 'KB', 'MB', 'GB', 'TB'];
   let value = bytes;
   let unit = 0;
-  while (value >= 1024 && unit < units.length - 1) {
+  // Above 1023.95 one decimal would round to 1024.0.
+  while (value >= (unit === 0 ? 1024 : 1023.95) && unit < units.length - 1) {
     value /= 1024;
     unit++;
   }
@@ -83,7 +84,7 @@ export function formatBytes(bytes: number | null): string {
 /** One line per item: size, time, name and the id other commands accept. */
 export function renderItems(items: DriveItem[]): string {
   if (items.length === 0) return 'No items.';
-  return table(items.map((item) => ({ size: item.kind === 'folder' ? '-' : formatBytes(item.size), modifiedAt: item.modifiedAt, name: displayName(item), id: itemId(item) })));
+  return table(items.map((item) => ({ size: item.kind === 'folder' ? '-' : formatBytes(item.size), modifiedAt: item.modifiedAt, name: displayName(item), id: item.ref })));
 }
 
 /** Like `renderItems`, with the full path where OneDrive gives one. */
@@ -91,17 +92,26 @@ export function renderItemPaths(items: DriveItem[]): string {
   return renderItems(items.map((item) => ({ ...item, name: item.path ?? item.name })));
 }
 
-export function renderItem({ remote, ...item }: DriveItem): string {
-  return renderHuman({ ...item, size: formatBytes(item.size), id: `id:${item.id}`, ...(remote ? { remote: `id:${remote.driveId}/${remote.id}` } : {}) });
+export function renderItem({ remote, ref, ...item }: DriveItem): string {
+  return renderHuman({ ...item, size: formatBytes(item.size), id: ref, ...(remote ? { remote: `id:${remote.driveId}/${remote.id}` } : {}) });
+}
+
+export function renderPermissions(permissions: Permission[]): string {
+  if (permissions.length === 0) return 'No permissions.';
+  return table(permissions.map(({ id, roles, link, grantedTo, expiresAt, isInherited, error }) => ({
+    id,
+    roles: roles.join(','),
+    who: grantedTo.map(({ name, email }) => (name && email ? `${name} <${email}>` : name ?? email ?? '-')).join(', ') || (link?.scope === 'anonymous' ? 'anyone with the link' : '-'),
+    link: link?.webUrl ?? null,
+    expiresAt,
+    inherited: isInherited ? 'yes' : '',
+    ...(permissions.some((permission) => permission.error) ? { error } : {}),
+  })));
 }
 
 /** Folders end in `/`. */
 export function displayName({ name, kind }: DriveItem): string {
   return kind === 'folder' && !name.endsWith('/') ? `${name}/` : name;
-}
-
-function itemId({ id, remote }: DriveItem): string {
-  return remote ? `id:${remote.driveId}/${remote.id}` : `id:${id}`;
 }
 
 /** Maps any thrown value to what the CLI prints and the exit code. */
@@ -116,7 +126,7 @@ function cell(value: unknown, key?: string): string {
   if (value === null || value === undefined) return '-';
   if (key?.endsWith('At') && typeof value === 'string' && isIsoTimestamp(value)) return formatTime(value);
   if (typeof value === 'object') return JSON.stringify(value);
-  return String(value).replace(/\s+/g, ' ');
+  return String(value).replace(/[\p{Cc}\p{Zl}\p{Zp}]+/gu, ' ');
 }
 
 function isIsoTimestamp(value: string): boolean {
