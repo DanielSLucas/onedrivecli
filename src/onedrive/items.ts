@@ -155,6 +155,12 @@ export async function take<T>(source: AsyncIterable<T>, limit: number): Promise<
   return taken;
 }
 
+/** Personal drive ids vary in case and leading zeros between answers. */
+export function isSameDrive(a: string, b: string): boolean {
+  const normalize = (id: string) => id.toLowerCase().replace(/^0+/, '');
+  return normalize(a) === normalize(b);
+}
+
 export function isFolder({ kind }: DriveItem): boolean {
   return kind === 'folder';
 }

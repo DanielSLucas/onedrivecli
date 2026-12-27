@@ -3,11 +3,11 @@ import { CliError } from '../errors.ts';
 import { listChanges, listingUrl, needsNewListing, type ChangePage } from '../onedrive/delta.ts';
 import { errorStatus, type OneDriveClient } from '../onedrive/client.ts';
 import { getDrive } from '../onedrive/drive.ts';
-import { isFolder, locate, MY_DRIVE, pathSegments } from '../onedrive/items.ts';
+import { isFolder, isSameDrive, locate, MY_DRIVE, pathSegments } from '../onedrive/items.ts';
 import type { Checkpoint, DriveItem } from '../models.ts';
 import { deleteCheckpointInTransaction, getCheckpoint, listCheckpoints, nextListing, upsertCheckpointInTransaction } from '../store/checkpoints.ts';
 import { transaction } from '../store/database.ts';
-import { findDeletedWith, findOrphans, findUnlisted, getItem, markDeletedInTransaction, markRestoredInTransaction, mayBeInside, pathKey, upsertItemInTransaction } from '../store/items.ts';
+import { findDeletedWith, findDetachedFolders, findOrphans, findUnlisted, getItem, isInside, lacksChildren, markDeletedInTransaction, markRestoredInTransaction, mayBeInside, pathKey, upsertItemInTransaction } from '../store/items.ts';
 import { classifyItemChange, type ItemEventType, type SyncEvent } from './events.ts';
 
 const MAX_RATE_LIMIT_BACKOFF_MS = 5 * 60 * 1000;
@@ -126,15 +126,17 @@ async function runSyncPass({ db, client, folder: target, now, log, emit, signal 
     try {
       for await (const page of listChanges(client, checkpoint.link)) {
         await followRename(page);
-        const applied = applyPage(db, checkpoint, page, paths, now());
+        const applied = applyPage(db, checkpoint, page, paths, listingUrl(ref), now());
         checkpoint = applied.checkpoint;
         items += page.changes.length;
         report(applied.events);
         if (items > 0) log(`Sync ${path}: ${items} ${items === 1 ? 'item' : 'items'}`);
         emit?.({ type: 'sync.progress', data: { phase: 'items', folder: path, items } });
+        if (applied.isRestarted) break;
         if (page.isLast) result.isComplete = true;
         else if (signal?.aborted) return item.id;
       }
+      if (!result.isComplete) continue;
       emit?.({ type: 'sync.progress', data: { phase: 'done', folder: path, items } });
       return item.id;
     } catch (error) {
@@ -183,10 +185,14 @@ function isOutside({ path }: DriveItem, folders: string[]): boolean {
 }
 
 /** Stores one page and the point to continue from in the same transaction, so a crash loses or repeats nothing. */
-function applyPage(db: DatabaseSync, checkpoint: Omit<Checkpoint, 'updatedAt'>, page: ChangePage, paths: string[], at: Date): { checkpoint: Omit<Checkpoint, 'updatedAt'>; events: ItemEvent[] } {
+function applyPage(db: DatabaseSync, checkpoint: Omit<Checkpoint, 'updatedAt'>, page: ChangePage, paths: string[], listingLink: string, at: Date): { checkpoint: Omit<Checkpoint, 'updatedAt'>; events: ItemEvent[]; isRestarted: boolean } {
   const time = at.toISOString();
   const changed = new Map<string, ItemEventType>();
-  const next = { ...checkpoint, link: page.link, isListing: checkpoint.isListing && !page.isLast };
+  let next = { ...checkpoint, link: page.link, isListing: checkpoint.isListing && !page.isLast };
+  // A folder that comes from elsewhere in the drive may arrive without what is in it: only a listing brings that.
+  const canArrive = !checkpoint.isListing && checkpoint.path !== '/';
+  const created: string[] = [];
+  let isRestarted = false;
 
   function remove(id: string): void {
     const before = getItem(db, id);
@@ -209,7 +215,11 @@ function applyPage(db: DatabaseSync, checkpoint: Omit<Checkpoint, 'updatedAt'>, 
       }
       const before = getItem(db, change.item.id);
       const event = classifyItemChange(before, change.item);
-      if (before?.deletedAt && !checkpoint.isListing) {
+      if (canArrive && change.item.kind === 'folder' && !change.item.remote) {
+        if (!before) created.push(change.item.id);
+        else if (before.deletedAt !== null || !isInside(db, before.id, checkpoint.folderId)) isRestarted = true;
+      }
+      if (before?.deletedAt && !checkpoint.isListing && !isRestarted && change.item.childCount !== 0) {
         for (const id of findDeletedWith(db, before)) {
           if (deletedHere.has(id)) continue;
           markRestoredInTransaction(db, id);
@@ -222,18 +232,25 @@ function applyPage(db: DatabaseSync, checkpoint: Omit<Checkpoint, 'updatedAt'>, 
     }
     if (page.isLast) {
       if (checkpoint.isListing) findUnlisted(db, checkpoint.folderId, checkpoint.listing).forEach(remove);
+      if (checkpoint.path === '/') {
+        // The whole drive is known now, so a folder synced on its own that is not in it is gone, even if its parent was never seen.
+        for (const id of findDetachedFolders(db, checkpoint.folderId, checkpoint.isListing ? checkpoint.listing : null)) {
+          remove(id);
+          deleteCheckpointInTransaction(db, id);
+        }
+      }
       findOrphans(db).forEach(remove);
     }
+    isRestarted ||= created.some((id) => lacksChildren(db, id));
+    if (isRestarted) next = { ...checkpoint, link: listingLink, listing: nextListing(db), isListing: true };
     upsertCheckpointInTransaction(db, { ...next, updatedAt: time });
   });
-  return { checkpoint: next, events: [...changed].map(([id, type]) => ({ type, data: getItem(db, id)! })) };
+  return { checkpoint: next, events: [...changed].map(([id, type]) => ({ type, data: getItem(db, id)! })), isRestarted };
 }
 
 /** A new login under the same account name must not mix two people's files in one database. */
 function requireSameDrive(db: DatabaseSync, driveId: string): void {
-  // Personal drive ids vary in case and leading zeros between answers.
-  const normalize = (id: string) => id.toLowerCase().replace(/^0+/, '');
-  const other = listCheckpoints(db).find((checkpoint) => checkpoint.driveId !== null && normalize(checkpoint.driveId) !== normalize(driveId));
+  const other = listCheckpoints(db).find((checkpoint) => checkpoint.driveId !== null && !isSameDrive(checkpoint.driveId, driveId));
   if (other) throw new CliError('usage', 'The local data belongs to another OneDrive. Use a different --account for this login.');
 }
 

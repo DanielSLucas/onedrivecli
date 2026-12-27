@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { openDatabase } from '../../src/store/database.ts';
-import { findFolder, findOrphans, findUnlisted, getItem, itemPath, markDeletedInTransaction, recentFiles, searchItems, upsertItemInTransaction } from '../../src/store/items.ts';
+import { findByPath, findOrphans, findUnlisted, getItem, itemPath, markDeletedInTransaction, recentFiles, searchItems, upsertItemInTransaction } from '../../src/store/items.ts';
 import { storeStats } from '../../src/store/stats.ts';
 import { aFolder, anItem, theRoot } from '../helpers/builders.ts';
 
@@ -39,7 +39,7 @@ test('search ignores case and accents, takes prefixes and file names, and follow
   assert.deepEqual(search('Relatório_mensal 2026.pdf'), ['a']);
   assert.deepEqual(search('relatorio', 'docs'), ['a']);
   assert.deepEqual(search('relatorio', 'ROOT'), ['a', 'b']);
-  assert.deepEqual([findFolder(db, '/docs/SUB'), findFolder(db, '/'), findFolder(db, '/Sub')], ['sub', 'ROOT', null]);
+  assert.deepEqual([findByPath(db, '/docs/SUB')?.id, findByPath(db, '/')?.id, findByPath(db, '/Sub')], ['sub', 'ROOT', null]);
   assert.deepEqual(search('"* OR ('), []);
   upsertItemInTransaction(db, anItem({ id: 'b', name: 'notes.txt' }), 1);
   assert.deepEqual(search('relatorio'), ['a']);

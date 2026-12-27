@@ -1,14 +1,13 @@
 import type { DatabaseSync } from 'node:sqlite';
 import { CliError } from '../../errors.ts';
 import { requireFolder } from '../../onedrive/changes.ts';
-import { pathSegments, take } from '../../onedrive/items.ts';
+import { take } from '../../onedrive/items.ts';
 import { searchItems } from '../../onedrive/search.ts';
 import type { DriveItem } from '../../models.ts';
-import { databasePath } from '../../runtime/paths.ts';
-import { openDatabase } from '../../store/database.ts';
-import { findFolder, getItem, searchItems as searchStore } from '../../store/items.ts';
+import { searchItems as searchStore } from '../../store/items.ts';
 import type { Command } from '../command.ts';
 import { positiveInteger, text } from '../input.ts';
+import { locateStored, withStore } from '../offline.ts';
 import { renderItemPaths } from '../output.ts';
 import { oneDriveClient } from '../session.ts';
 
@@ -31,12 +30,7 @@ const command: Command<DriveItem[]> = {
     const limit = positiveInteger(input, 'limit', 50);
     const folder = text(input, 'in');
     if (input.values.offline === true) {
-      const db = openDatabase(databasePath(ctx.home, ctx.account), { readOnly: true });
-      try {
-        return searchStore(db, query, { limit, ...(folder === undefined ? {} : { folderId: storedFolder(db, folder) }) });
-      } finally {
-        db.close();
-      }
+      return withStore(ctx, (db) => searchStore(db, query, { limit, ...(folder === undefined ? {} : { folderId: storedFolder(db, folder) }) }));
     }
     const client = oneDriveClient(ctx);
     if (folder === undefined) return take(searchItems(client, null, query), limit);
@@ -48,9 +42,7 @@ const command: Command<DriveItem[]> = {
 export default command;
 
 function storedFolder(db: DatabaseSync, folder: string): string {
-  if (/^https?:\/\//i.test(folder)) throw new CliError('usage', 'With --offline, --in takes a path or an id.');
-  const item = folder.startsWith('id:') ? getItem(db, folder.slice(3)) : null;
-  const id = folder.startsWith('id:') ? (item?.kind === 'folder' && item.deletedAt === null ? item.id : null) : findFolder(db, `/${pathSegments(folder).join('/')}`);
-  if (id === null) throw new CliError('not_found', `The folder "${folder}" is not in the local store.`);
-  return id;
+  const item = locateStored(db, folder);
+  if (item.kind !== 'folder') throw new CliError('not_found', `The folder "${folder}" is not in the local store.`);
+  return item.id;
 }

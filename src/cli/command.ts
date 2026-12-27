@@ -31,6 +31,8 @@ export interface CommandContext {
   log: (message: string) => void;
   /** One NDJSON event to stdout when `--events` is set; no-op otherwise. */
   emit: (type: string, data: unknown) => void;
+  /** Adds fields about the result next to `data` in the `--json` envelope. */
+  annotate: (fields: Record<string, unknown>) => void;
 }
 
 export interface CommandInput {

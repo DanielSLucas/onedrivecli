@@ -56,6 +56,7 @@ export async function runCli(argv: string[], io: CliIo, commands?: Command[]): P
       throw new CliError('read_only', `"${command.name}" changes data and is disabled by --read-only.`);
     }
 
+    const annotations: Record<string, unknown> = {};
     const ctx: CommandContext = {
       options,
       home: resolveHome(options.store, io.env),
@@ -65,10 +66,11 @@ export async function runCli(argv: string[], io: CliIo, commands?: Command[]): P
       now: io.now,
       log: (message) => io.stderr(message + '\n'),
       emit: options.events ? (type, data) => io.stdout(eventLine(type, data, io.now()) + '\n') : () => {},
+      annotate: (fields) => void Object.assign(annotations, fields),
     };
     const result = await command.run(ctx, { values: input.values, positionals: input.positionals });
 
-    if (options.json) io.stdout(jsonSuccess(result) + '\n');
+    if (options.json) io.stdout(jsonSuccess(result, annotations) + '\n');
     else if (!options.events) {
       const text = command.render ? command.render(result) : renderHuman(result);
       if (text) io.stdout(text + '\n');

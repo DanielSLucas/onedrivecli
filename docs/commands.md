@@ -34,9 +34,19 @@ Items in JSON output:
 | `createdAt`, `modifiedAt` | ISO 8601 UTC. |
 | `webUrl`, `eTag`, `isShared` | |
 | `remote` | For a shortcut to a shared item, where it really is: `{ driveId, id }`; otherwise null. |
-| `deletedAt` | Only with `--offline`; always null in results. |
+| `deletedAt` | Only in `search --offline` and `recent --offline`; always null in results. |
 
 Removing or moving a shortcut acts on the shortcut, not on the shared folder.
+
+### Offline
+
+`ls`, `tree` and `stat` with `--offline` read what the last [`sync`](#sync) stored: no request and no login. The output has the same format and fields as online, with these differences:
+
+- An item is named by path or id; sharing links need the network.
+- Values are the ones of the last sync, and a field is null when OneDrive did not send it then. `webUrl` opens the same item, but may be written differently. `path` is also filled for items named as `id:DRIVE/ITEM`, and `ref` is always `id:ITEM`.
+- What is behind a shortcut to a shared folder is not synced: `ls` on it is `not_found`, and `tree` skips it with a warning.
+- Without a local store, or when the item is not in it, the error is `not_found` (`5`). An item created after the last sync is one of those: run `sync` again.
+- With `--json`, the envelope has `isPartial` next to `data`: true when the sync that covers the folder has not finished its full listing, so items may be missing. A warning also goes to stderr.
 
 ## Accounts and authentication
 
@@ -117,8 +127,8 @@ Removing or moving a shortcut acts on the shortcut, not on the shared folder.
 
 ### `ls`
 
-- **Usage:** `onedrivecli ls [folder] [--limit N]`
-- **Options:** The root when no folder is given; every item unless `--limit`.
+- **Usage:** `onedrivecli ls [folder] [--limit N] [--offline]`
+- **Options:** The root when no folder is given; every item unless `--limit`. `--offline` reads the [local store](#offline).
 - **Example:** `onedrivecli ls /Documents`
 - **Output:** a list of [items](#items).
 - **Changes:** No.
@@ -126,8 +136,8 @@ Removing or moving a shortcut acts on the shortcut, not on the shared folder.
 
 ### `tree`
 
-- **Usage:** `onedrivecli tree [folder] [--depth 3]`
-- **Options:** `--depth` is how many levels to go down. Each folder costs one request; use `sync` for a whole drive.
+- **Usage:** `onedrivecli tree [folder] [--depth 3] [--offline]`
+- **Options:** `--depth` is how many levels to go down. Each folder costs one request; for a whole drive, `sync` and then use `--offline`, which reads the [local store](#offline).
 - **Example:** `onedrivecli tree /Documents --depth 2`
 - **Output:** a flat list of items with `depth`, parents before children. Shared folders that no longer open are skipped with a warning.
 - **Changes:** No.
@@ -135,8 +145,8 @@ Removing or moving a shortcut acts on the shortcut, not on the shared folder.
 
 ### `stat`
 
-- **Usage:** `onedrivecli stat <item>`
-- **Options:** No command-specific options.
+- **Usage:** `onedrivecli stat <item> [--offline]`
+- **Options:** `--offline` reads the [local store](#offline).
 - **Example:** `onedrivecli stat 'https://1drv.ms/t/s!example'`
 - **Output:** one [item](#items).
 - **Changes:** No.

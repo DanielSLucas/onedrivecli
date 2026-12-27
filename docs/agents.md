@@ -64,4 +64,4 @@ onedrivecli --events sync --folder /Inbox --follow |
   done
 ```
 
-Queries with `--offline` read what the last `sync` stored: they need no network or login, and do not count against OneDrive's request limits.
+Queries with `--offline` read what the last `sync` stored: they need no network or login, and do not count against OneDrive's request limits. `ls`, `tree` and `stat` then add `isPartial` next to `data`; when it is true, a sync has not finished and items may be missing.

@@ -25,7 +25,7 @@ OneDrive for Business e SharePoint; sincronizar conteúdo de arquivos (isso é p
 - Organização: `mkdir`, `mv`, `cp`, `rm` (lixeira), `restore`.
 - Compartilhamento: `links create`, `permissions list|invite|update|remove`.
 - Versões: `versions list|download|restore`.
-- Espelho local: `sync` (`--folder`, `--follow`, `--events`), `store stats`, busca e recentes offline.
+- Espelho local: `sync` (`--folder`, `--follow`, `--events`), `store stats`, `ls`, `tree`, `stat`, busca e recentes offline.
 
 ## Próximos passos
 

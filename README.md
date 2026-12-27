@@ -55,15 +55,16 @@ Commands take any of these where they ask for an item or folder:
 | Id | `id:ITEM`, or `id:DRIVE/ITEM` for an item in someone else's drive; listings print it |
 | Sharing link | `https://1drv.ms/…` |
 
-## Offline search and continuous sync
+## Offline use and continuous sync
 
 ```sh
 onedrivecli sync                      # the whole drive, or --folder /Documents
 onedrivecli search report --offline
+onedrivecli ls /Documents --offline   # also tree and stat
 onedrivecli --events sync --follow    # one JSON line per change
 ```
 
-`sync` stores names, sizes, dates and links, never file contents. After the first run it asks OneDrive only for what changed.
+`sync` stores names, sizes, dates and links, never file contents. After the first run it asks OneDrive only for what changed. With `--offline`, `ls`, `tree`, `stat`, `search` and `recent` answer from that copy, without network or login.
 
 ## Local data and accounts
 

@@ -10,6 +10,18 @@ export function listCheckpoints(db: DatabaseSync): Checkpoint[] {
   return db.prepare('SELECT * FROM checkpoints ORDER BY path').all().map(toCheckpoint);
 }
 
+/** Whether a sync that covers the item, of its folder or of one above, has listed everything at least once. */
+export function isFullyListed(db: DatabaseSync, itemId: string): boolean {
+  return db.prepare(`
+    WITH RECURSIVE up (id) AS (
+      SELECT :itemId
+      UNION
+      SELECT items.parent_id FROM items JOIN up USING (id) WHERE items.parent_id IS NOT NULL
+    )
+    SELECT 1 FROM checkpoints JOIN up ON up.id = checkpoints.folder_id WHERE is_listing = 0 LIMIT 1
+  `).get({ itemId }) !== undefined;
+}
+
 /** Caller owns the surrounding transaction. */
 export function deleteCheckpointInTransaction(db: DatabaseSync, folderId: string): void {
   db.prepare('DELETE FROM checkpoints WHERE folder_id = ?').run(folderId);

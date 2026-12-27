@@ -96,6 +96,11 @@ export function mayBeInside(db: DatabaseSync, id: string, folderId: string): boo
   return chain.at(-1)?.parentId !== null && !chain.some((item) => item.syncedPath !== null);
 }
 
+/** Whether the store has an item inside a folder, or it is that folder. */
+export function isInside(db: DatabaseSync, id: string, folderId: string): boolean {
+  return ancestry(db, id).some((item) => item.id === folderId);
+}
+
 /** What was deleted along with a folder. When the folder comes back, the feed may report only the folder. */
 export function findDeletedWith(db: DatabaseSync, folder: StoredItem): string[] {
   return ids(db.prepare(`
@@ -113,16 +118,58 @@ export function markRestoredInTransaction(db: DatabaseSync, id: string): void {
   db.prepare('UPDATE items SET deleted_at = NULL WHERE id = ?').run(id);
 }
 
-/** The live folder at a path, ignoring case; null when it is not in the store. */
-export function findFolder(db: DatabaseSync, path: string): string | null {
+/** The live item at a path, ignoring case; null when it is not in the store. */
+export function findByPath(db: DatabaseSync, path: string): StoredItem | null {
   const key = pathKey(path);
-  const name = key.slice(key.lastIndexOf('/') + 1);
-  for (const row of db.prepare(`SELECT id, name, parent_id FROM items WHERE kind = 'folder' AND deleted_at IS NULL`).iterate()) {
-    // The stored name of the root is not the last part of its path.
-    if (row.parent_id !== null && pathKey(row.name as string) !== name) continue;
-    if (pathKey(itemPath(db, row.id as string) ?? '') === key) return row.id as string;
+  // Paths start at the root, or at a folder synced on its own; the one synced last knows best.
+  const starts = db.prepare(`
+    SELECT items.id, coalesce(checkpoints.path, '/') AS path FROM items LEFT JOIN checkpoints ON checkpoints.folder_id = items.id
+    WHERE deleted_at IS NULL AND (items.parent_id IS NULL OR checkpoints.path IS NOT NULL)
+    ORDER BY checkpoints.updated_at DESC
+  `).all() as { id: string; path: string }[];
+  const children = db.prepare('SELECT * FROM items WHERE parent_id = ? AND deleted_at IS NULL');
+  const newer = new Set<string>();
+  for (const start of starts) {
+    // Its saved path may be old when a folder above was synced later.
+    if (ancestry(db, start.id).some(({ id }) => newer.has(id))) continue;
+    newer.add(start.id);
+    const base = pathKey(start.path === '/' ? '/' : `${start.path}/`);
+    if (!`${key}/`.startsWith(base)) continue;
+    let found = [{ ...getItem(db, start.id)!, path: start.path }];
+    for (const name of key.slice(base.length).split('/').filter(Boolean)) {
+      found = found.flatMap((folder) => children.all(folder.id).filter((row) => pathKey(row.name as string) === name)
+        .map((row) => ({ ...toStoredItem(row, null), path: joinPath(folder.path, row.name as string) })));
+    }
+    if (found[0]) return found[0];
   }
   return null;
+}
+
+/** True for a folder that says it has more in it than the store knows. */
+export function lacksChildren(db: DatabaseSync, id: string): boolean {
+  const row = db.prepare('SELECT child_count > (SELECT count(*) FROM items WHERE parent_id = folder.id AND deleted_at IS NULL) AS lacks FROM items AS folder WHERE id = ? AND deleted_at IS NULL').get(id);
+  return row?.lacks === 1;
+}
+
+/** Folders synced on their own that are not under `rootId`; after a listing, only those not seen since it started. */
+export function findDetachedFolders(db: DatabaseSync, rootId: string, listing: number | null): string[] {
+  return ids(db.prepare('SELECT id FROM items JOIN checkpoints ON folder_id = id WHERE id <> :rootId AND (:listing IS NULL OR items.listing < :listing)').all({ rootId, listing }))
+    .filter((id) => !isInside(db, id, rootId));
+}
+
+/** Live items directly inside a folder, in about the order OneDrive lists them: folders first, then by name. */
+export function listStoredChildren(db: DatabaseSync, folder: StoredItem): StoredItem[] {
+  // OneDrive sorts like Windows, which skips hyphens and apostrophes.
+  const byName = (a: StoredItem, b: StoredItem) => COLLATOR.compare(a.name.replace(/[-']/g, ''), b.name.replace(/[-']/g, '')) || COLLATOR.compare(a.name, b.name);
+  return db.prepare('SELECT * FROM items WHERE parent_id = ? AND deleted_at IS NULL').all(folder.id)
+    .map((row) => toStoredItem(row, folder.path === null ? null : joinPath(folder.path, row.name as string)))
+    .sort((a, b) => Number(b.kind === 'folder') - Number(a.kind === 'folder') || byName(a, b));
+}
+
+const COLLATOR = new Intl.Collator('en');
+
+function joinPath(folder: string, name: string): string {
+  return `${folder === '/' ? '' : folder}/${name}`;
 }
 
 /** For comparing paths and names like OneDrive does: without case, and with accents in one form. */

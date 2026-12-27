@@ -3,11 +3,11 @@ import type { DriveItem, Permission } from '../models.ts';
 
 /**
  * `--json` contract: stdout gets exactly one JSON document.
- *   success: {"ok":true,"data":<result>}
+ *   success: {"ok":true,"data":<result>}, plus fields about the result that some commands add
  *   failure: {"ok":false,"error":{"code":"not_found","message":"…","details":null}}
  */
-export function jsonSuccess(data: unknown): string {
-  return JSON.stringify({ ok: true, data: data ?? null });
+export function jsonSuccess(data: unknown, annotations: Record<string, unknown> = {}): string {
+  return JSON.stringify({ ok: true, data: data ?? null, ...annotations });
 }
 
 export function jsonFailure(code: ErrorCode, message: string, details: unknown): string {
@@ -45,7 +45,7 @@ export function table(rows: Record<string, unknown>[], columns?: string[]): stri
   if (rows.length === 0) return '';
   const keys = columns ?? Object.keys(rows[0] ?? {});
   const lines = [keys, ...rows.map((row) => keys.map((key) => cell(row[key], key)))];
-  const widths = keys.map((_, i) => Math.max(...lines.map((line) => (line[i] ?? '').length)));
+  const widths = keys.map((_, i) => lines.reduce((width, line) => Math.max(width, (line[i] ?? '').length), 0));
   return lines
     .map((line) => line.map((value, i) => value.padEnd(widths[i] ?? 0)).join('  ').trimEnd())
     .join('\n');
