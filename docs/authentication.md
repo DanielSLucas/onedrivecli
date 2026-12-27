@@ -1,23 +1,27 @@
 # Authentication
 
-`onedrivecli` signs in to personal Microsoft accounts with the OAuth 2.0 device code flow and talks only to Microsoft Graph v1.0.
+`onedrivecli` signs in to personal Microsoft accounts with the OAuth 2.0 device code flow and uses the login only on the [service behind OneDrive on the web](web-api.md).
 
 | Item | Value |
 |---|---|
 | Authority | `https://login.microsoftonline.com/consumers/oauth2/v2.0` |
 | Client | `14d82eec-204b-4c2f-b7e8-296a70dab67e` (Microsoft Graph Command Line Tools, a public client) |
-| Scope | `https://graph.microsoft.com/Files.ReadWrite.All offline_access` |
+| Scope | `OneDrive.ReadWrite offline_access` |
 | Where the user signs in | `https://www.microsoft.com/link` |
 
-`Files.ReadWrite.All` covers the user's files and the ones shared with them. The CLI asks for no mail, contacts or profile access. The first sign-in shows a consent screen for that client.
+`OneDrive.ReadWrite` covers the user's files and the ones shared with them. The CLI asks for no mail, contacts or profile access. The first sign-in shows a consent screen for that client.
 
 ## Sign-in
 
-`onedrivecli auth` prints a code and the URL to stderr and waits, up to about 15 minutes. Brief network failures while waiting do not lose the code. When you finish in the browser, it saves the refresh token and shows whose drive it is. Access tokens of personal accounts are opaque, so the identity comes from `GET /me/drive`, not from the token.
+`onedrivecli auth` prints a code and the URL to stderr and waits, up to about 15 minutes. Brief network failures while waiting do not lose the code. When you finish in the browser, it saves the refresh token and shows whose drive it is. Access tokens of personal accounts are opaque, so the identity comes from `GET /drive`, not from the token.
 
 The access token lives in memory only, for one process. Each command that goes online exchanges the refresh token for a new one and saves the rotated refresh token, except with `--read-only`, which saves nothing.
 
 When the login expires or is revoked, commands fail with `auth_required` (exit code 3): run `onedrivecli auth` again. `auth logout` forgets the login on this machine; to revoke it everywhere, remove the app at `https://account.live.com/consent/Manage`.
+
+## Why this client
+
+The page of OneDrive on the web signs in with its own client and browser cookies. That client refuses device codes (`AADSTS70002`: it is not registered as a mobile client), and the CLI does not read sessions from a browser. So the CLI signs in with a public client of Microsoft that accepts device codes. The scope `OneDrive.ReadWrite` gives a token that the web endpoints accept.
 
 ## Where the login is kept
 
@@ -42,6 +46,6 @@ A refresh token belongs to the client that obtained it: keep the variable set fo
 
 ## Links that carry their own authorization
 
-Uploads of large files, downloads and copy progress use temporary URLs on other hosts, which work without the token for whoever has them. The CLI never sends the token to those hosts, never prints these URLs and leaves them out of error messages. The URL of an interrupted upload is saved in `accounts/<account>/uploads/`, mode 600, until the upload finishes or is cancelled; OneDrive stops accepting it after a few days.
+Downloads use temporary URLs, which work without the token for whoever has them. The CLI never sends the token to them, never prints them and leaves them out of error messages. Links returned for paging are followed only when they stay on `my.microsoftpersonalcontent.com`.
 
-Links returned by Graph for paging are followed only when they stay on `graph.microsoft.com`.
+Interrupted uploads are recorded in `accounts/<account>/uploads/`, mode 600: local path, destination and an upload id that is useless without the login.

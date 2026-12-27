@@ -1,6 +1,6 @@
 # onedrivecli
 
-`onedrivecli` is an unofficial command-line client for personal OneDrive, a sibling of [teamscli](https://github.com/DanielSLucas/teamscli). It lets people and agents browse, search, transfer, organize and share files from the terminal, and mirror the file list to a local SQLite database for offline search. It uses the documented Microsoft Graph API.
+`onedrivecli` is an unofficial command-line client for personal OneDrive, a sibling of [teamscli](https://github.com/DanielSLucas/teamscli). It lets people and agents browse, search, transfer, organize and share files from the terminal, and mirror the file list to a local SQLite database for offline search. It talks to the service behind [OneDrive on the web](docs/web-api.md), which Microsoft does not document.
 
 Sign-in uses a device code. You complete the sign-in in a browser; the CLI does not ask for your password or open a browser for you. No app registration is needed.
 
@@ -37,7 +37,7 @@ These change your OneDrive:
 
 ```sh
 onedrivecli mkdir /Projects/2026 --parents
-onedrivecli upload ./video.mp4 /Projects/2026/       # large files resume: repeat the command
+onedrivecli upload ./video.mp4 /Projects/2026/       # interrupted? repeat the command within 15 minutes
 onedrivecli mv /Projects/2026/video.mp4 /Projects/2026/intro.mp4
 onedrivecli links create /Projects/2026/intro.mp4    # anyone with the link can view
 onedrivecli rm /Projects/2026/intro.mp4 --yes        # to the recycle bin
@@ -90,16 +90,19 @@ See [using onedrivecli with agents](docs/agents.md) for safe access patterns.
 | Area | Current status |
 |---|---|
 | Device-code sign-in and token renewal in later processes (DPAPI) | Validated live on 2026-12-27. |
-| Files: browse, transfer, resume, organize, recycle bin, versions, links, `sync --follow` | Validated live on 2026-12-27 on one personal account, inside a test folder. |
-| `permissions invite` and `update`, shortcuts to shared folders, expiring or password-protected links | Covered by tests against a simulated drive only. |
-| `recent` and `shared list` | Microsoft has deprecated both lists and announced that they stop returning data after November 2026. `recent --offline` and sharing links are the alternatives. |
+| Browse, search, transfer, resume after a crash, organize, recycle bin, versions, `sync --follow` | Validated live on 2026-12-27 on one personal account; everything that writes, only inside a test folder. |
+| Links (view, edit, embed, expiring, with password), `permissions list` and `remove` | Validated live on 2026-12-27. |
+| `permissions invite` and `update`, shortcuts to shared folders, writing in other people's drives | Covered by tests against a simulated drive only. |
 | CLI output contracts (`--json`, `--events`, `--read-only`) | Implemented and covered by local tests with synthetic data. |
 
 ## Risks and limitations
 
 - This is an unofficial tool and is not affiliated with Microsoft.
 - Personal Microsoft accounts only. OneDrive for Business and SharePoint are outside the project scope.
-- Sign-in uses a public client that belongs to Microsoft, the one of its Graph command-line tools. Microsoft can restrict it; [`ONEDRIVECLI_CLIENT_ID`](docs/authentication.md#using-your-own-application) selects your own application.
+- The endpoints are the ones of OneDrive on the web, mapped by observation. Microsoft can change them without notice; [the map](docs/web-api.md) is the starting point to fix a break.
+- Sign-in uses a public client that belongs to Microsoft, the one of its Graph command-line tools, not the one of the web page, which refuses device codes. Microsoft can restrict it; [`ONEDRIVECLI_CLIENT_ID`](docs/authentication.md#using-your-own-application) selects your own application.
+- Online search looks at names only and can take tens of seconds; `search --offline` is immediate.
+- An interrupted upload can be resumed for 15 minutes after its last piece.
 - The saved login gives access to all files of the account. Protect the machine accordingly, and prefer `--read-only` for agents.
 - An anonymous sharing link works for anyone who has it, until it is removed with `permissions remove`.
 - The local database stores file names in plain text.

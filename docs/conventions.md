@@ -28,17 +28,17 @@ src/
   cli/               # Argument parsing, command registry, output. No HTTP, no SQL.
     commands/        # One file per command.
   auth/              # Login, token refresh, secret stores.
-  graph/             # Everything about Microsoft Graph and its formats.
-  transfer/          # Uploads and downloads: local files <-> graph/.
-  sync/              # Orchestrates graph/ -> store/.
+  onedrive/          # Everything about the OneDrive web endpoints and their formats.
+  transfer/          # Uploads and downloads: local files <-> onedrive/.
+  sync/              # Orchestrates onedrive/ -> store/.
   store/             # SQLite: schema, migrations, repositories. No HTTP.
   runtime/           # Paths and process-level helpers.
 tests/               # Mirrors src/ (tests/store/items.test.ts tests src/store/items.ts).
   helpers/           # Fakes and builders shared by tests.
 ```
 
-- Dependencies point inwards: `cli -> transfer, sync -> graph, store -> models`. `graph/` never imports `store/` and vice versa; `sync/` joins them.
-- External formats (Graph JSON field names, `parentReference`, `@odata.*`) stay in `graph/`. Everything else sees only `models.ts` types.
+- Dependencies point inwards: `cli -> transfer, sync -> onedrive, store -> models`. `onedrive/` never imports `store/` and vice versa; `sync/` joins them.
+- External formats (JSON field names, `parentReference`, `@odata.*`, SharePoint paths) stay in `onedrive/`. Everything else sees only `models.ts` types.
 - Create a file when a feature needs it. No empty modules, no `index.ts` barrels.
 
 ## Naming
@@ -50,7 +50,7 @@ tests/               # Mirrors src/ (tests/store/items.test.ts tests src/store/i
 
 ## Functions, not classes
 
-- Modules export plain functions. A group of operations that share dependencies is a factory returning an object (`createGraphClient(deps)`), not a class.
+- Modules export plain functions. A group of operations that share dependencies is a factory returning an object (`createOneDriveClient(deps)`), not a class.
 - Classes only for errors (`CliError`).
 - No singletons or module-level state. Anything with side effects arrives as a parameter.
 
@@ -73,14 +73,14 @@ Defaults (the real `fetch`, `process.env`) are wired once, at the edge: `main.ts
 
 - Model fields are always present; unknown values are `null`, not `undefined` or missing. This keeps `--json` output stable.
 - Timestamps are ISO 8601 UTC strings (`2026-10-27T12:04:00.000Z`) in models, SQLite and JSON. They sort lexicographically.
-- Graph ids are kept verbatim. The `ref` of an item is the form commands accept: `id:ITEM`, or `id:DRIVE/ITEM` in another drive.
+- OneDrive ids are kept verbatim. The `ref` of an item is the form commands accept: `id:ITEM`, or `id:DRIVE/ITEM` in another drive.
 
 ## Errors and exit codes
 
 - Expected failures throw `CliError(code, message, details?)` from `src/errors.ts`. The message is one sentence for the user, in English, saying what to do when possible.
 - Exit codes come from the code (`EXIT_CODES` in `errors.ts`); never call `process.exit` outside `main.ts`.
 - Anything else is a bug: it exits with `internal` (1). Set `ONEDRIVECLI_DEBUG=1` to print the stack.
-- Never put tokens, file contents or full URLs with query strings in error messages. Upload, download and copy-monitor URLs are secrets: they work without a login.
+- Never put tokens, file contents or full URLs with query strings in error messages. Download URLs are secrets: they work without a login. Messages of SharePoint errors can hold e-mails: show only the code.
 
 ## Output
 
@@ -89,13 +89,15 @@ Defaults (the real `fetch`, `process.env`) are wired once, at the edge: `main.ts
 - Human output is for people and may change. `--json` and `--events` are contracts: adding fields is fine, renaming or removing them is a breaking change.
 - Human rendering formats valid ISO values whose field names end in `At` in the process's local timezone. `--json` keeps the original UTC ISO strings.
 
-## Calling Microsoft Graph
+## Calling OneDrive
 
-- All HTTP to Graph goes through `createGraphClient` (`src/graph/client.ts`): it adds credentials from the `Session`, retries throttling honouring `Retry-After`, and maps 401 to `auth_required`, 404 to `not_found`, name clashes to `conflict` and other failures to `remote`.
-- Continue paging with the full `@odata.nextLink` or `@odata.deltaLink` Graph returned, never by rebuilding it. The client refuses links to other hosts.
+[web-api.md](web-api.md) maps the endpoints and their oddities. Read it before touching `src/onedrive/`; update it, and the fake drive, when an endpoint is added or found to behave differently.
+
+- All HTTP to OneDrive goes through `createOneDriveClient` (`src/onedrive/client.ts`): it adds credentials from the `Session`, retries throttling honouring `Retry-After`, and maps 401 to `auth_required`, 404 to `not_found`, name clashes to `conflict` and other failures to `remote`.
+- Continue paging with the full `@odata.nextLink` or `@odata.deltaLink` OneDrive returned, never by rebuilding it. The client refuses links to other hosts.
 - URLs that carry their own authorization go through `client.preauthenticated`, which never sends the token.
-- A `graph/<resource>.ts` module exports functions that take a `GraphClient` and return `models.ts` types. Turn what the user typed into an item with `locate` (`src/graph/items.ts`); use its `ref` to act on the item itself and its `content` to act on what is inside (they differ for shortcuts to shared folders).
-- Test with the fake drive, which enforces the rules the service documents; `hooks.intercept` injects failures.
+- An `onedrive/<resource>.ts` module exports functions that take a `OneDriveClient` and return `models.ts` types. Turn what the user typed into an item with `locate` (`src/onedrive/items.ts`); use its `ref` to act on the item itself and its `content` to act on what is inside (they differ for shortcuts to shared folders).
+- Test with the fake drive, which enforces the rules the service was seen following; `hooks.intercept` injects failures.
 
 ## Storage
 
@@ -111,7 +113,7 @@ Defaults (the real `fetch`, `process.env`) are wired once, at the edge: `main.ts
 ## Adding a command
 
 1. Create `src/cli/commands/<words-joined-by-dash>.ts` that default-exports a `Command` (`src/cli/command.ts`). The registry loads every file in that directory; no shared file is edited.
-2. Declare `mutates: true` if it changes anything, local (database, files, secrets) or remote. `--read-only` refuses those before `run` is called. Under `--read-only` nothing is written at all: remote commands get their client from `graphClient(ctx)`, which renews tokens in memory without saving the rotated refresh token.
+2. Declare `mutates: true` if it changes anything, local (database, files, secrets) or remote. `--read-only` refuses those before `run` is called. Under `--read-only` nothing is written at all: remote commands get their client from `oneDriveClient(ctx)`, which renews tokens in memory without saving the rotated refresh token.
 3. Parse and validate the command's own options inside `run`, and throw `CliError('usage', …)` for bad input.
 4. Return data (models or plain objects); add `render` only when the default rendering in `cli/output.ts` is not good enough.
    Set `optionHelp` by long option name to show a description and optional value name in command help. Options without help metadata show only their name. Set `arguments` for positional argument text.

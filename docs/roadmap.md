@@ -6,7 +6,7 @@
 
 ## Restrições
 
-- Só Microsoft Graph v1.0 documentado. Só conta pessoal (`consumers`).
+- Só o serviço do OneDrive web ([mapa](web-api.md), que marca os endpoints não vistos na página), como o teamscli faz com o Teams; Microsoft Graph não é usado. Só conta pessoal (`consumers`).
 - Device code é o único login. Refresh token em cofre do sistema.
 - Node.js 24+, TypeScript sem build em desenvolvimento, sem dependência de runtime.
 - stdout para resultado, stderr para progresso; `--json` e `--events` estáveis, porque agentes dependem deles.
@@ -29,14 +29,15 @@ OneDrive for Business e SharePoint; sincronizar conteúdo de arquivos (isso é p
 
 ## Próximos passos
 
-- Validar com conta real, dentro de `/onedrivecli-test`, e atualizar a tabela de status do README.
 - CI no GitHub Actions: check, test e `verify:pack`.
 - Publicação no npm (exige autorização explícita).
 
 ## Pendências conhecidas
 
-- `recent` e `shared list` dependem de listas que a Microsoft aposentou (dados só até novembro de 2026). Sem substituto no Graph para "compartilhados comigo"; o link de compartilhamento continua funcionando.
-- O Graph não lista a lixeira: `restore` exige o id mostrado pelo `rm`.
+- `recent` usa uma lista que a página não usa mais; pode parar. `recent --offline` é a alternativa.
+- `restore` exige o id mostrado pelo `rm`. A página lista a lixeira por `/_api/v2.1/sites/<site>/recyclebin/items`; falta um comando para isso.
+- A busca online só olha nomes. A da página, com conteúdo, usa outro serviço e outro token.
+- `permissions invite|update`, atalhos para pastas de outras pessoas e escrita em drive alheio não foram testados com conta real.
 - Um segredo ilegível de uma conta faz `accounts list` falhar para todas (mesmo comportamento do teamscli).
 - `auth logout` ao mesmo tempo que outro comando renova o token pode deixar o login salvo de novo (mesmo comportamento do teamscli).
 - Dois `sync` iniciados no mesmo instante sobre um lock órfão podem rodar juntos (janela de milissegundos, mesmo lock do teamscli).

@@ -2,7 +2,7 @@
 
 ## Objetivo
 
-CLI para o OneDrive pessoal (conta Microsoft, consumer) via Microsoft Graph, irmã do [`teamscli`](https://github.com/DanielSLucas/teamscli): mesma stack, mesma estrutura, mesmos contratos de saída. O público é gente e agentes; a CLI precisa ser estável para scripts.
+CLI para o OneDrive pessoal (conta Microsoft, consumer) pelos endpoints do OneDrive web, irmã do [`teamscli`](https://github.com/DanielSLucas/teamscli): mesma stack, mesma estrutura, mesmos contratos de saída. O público é gente e agentes; a CLI precisa ser estável para scripts.
 
 ## Fluxo local
 
@@ -11,10 +11,10 @@ Se existir `AGENTS.local.md` na raiz (fora do git), leia-o também. Ao iniciar: 
 ## Direção técnica
 
 - TypeScript com Node.js 24+, um único pacote, zero dependência de runtime. `node:sqlite` e `fetch` nativos.
-- Só Microsoft Graph v1.0, concentrado em `src/graph/`. Nada fora de `graph/` conhece formato do Graph.
+- Só o serviço do OneDrive web, com endpoints mapeados (os poucos que a página não usa estão marcados) em `docs/web-api.md`, concentrados em `src/onedrive/`. Não usar Microsoft Graph. Nada fora de `onedrive/` conhece formato do serviço. Endpoint novo: capturar, atualizar o mapa e o drive simulado juntos.
 - Só conta pessoal (authority `consumers`). OneDrive for Business e SharePoint estão fora do escopo.
 - Device code é o único login. A CLI nunca recebe senha nem abre navegador. Refresh token no cofre do sistema.
-- O token só vai para `graph.microsoft.com`. URL de upload, download e cópia já traz autorização própria: tratar como segredo, nunca mostrar nem logar.
+- O token só vai para `my.microsoftpersonalcontent.com`. URL de download já traz autorização própria: tratar como segredo, nunca mostrar nem logar. Mensagem de erro do serviço pode trazer e-mail: mostrar só o código.
 - `sync` espelha metadados (delta) em SQLite; não baixa conteúdo.
 - `--read-only` bloqueia qualquer mutação remota ou local.
 - Nada sobrescreve ou apaga por padrão: conflito é erro (`conflict`, 9); `rm` exige `--yes` e manda para a lixeira.
@@ -31,5 +31,5 @@ Só com autorização do dono da conta e só dentro de uma pasta própria (`/one
 
 ## Commits
 
-- Pequenos e coerentes, Conventional Commits com escopo (`feat(graph): …`), com `npm run check` e `npm test` verdes.
+- Pequenos e coerentes, Conventional Commits com escopo (`feat(onedrive): …`), com `npm run check` e `npm test` verdes.
 - Nunca versionar token, e-mail, nome ou conteúdo de arquivo pessoal, banco real nem tráfego capturado. Fixtures são sintéticas.

@@ -34,7 +34,7 @@ With `--read-only` the CLI refuses commands that change local or remote data, wi
 Failures use:
 
 ```json
-{"ok":false,"error":{"code":"not_found","message":"OneDrive has no such item (GET /v1.0/me/drive/root:/missing.txt).","details":{"status":404,"code":"itemNotFound"}}}
+{"ok":false,"error":{"code":"not_found","message":"OneDrive has no such item (GET /_api/v2.0/drive/root:/missing.txt).","details":{"status":404,"code":"itemNotFound"}}}
 ```
 
 Check `ok` before reading `data`; branch on the stable `error.code`, not on human-readable messages. The exit code is also meaningful. New fields may be added, so consumers should ignore fields they do not use. Renaming or removing existing fields is a breaking change.
@@ -49,9 +49,9 @@ onedrivecli --read-only --json search "quarterly report" |
 ## Changing files safely
 
 - Uploads, moves and copies never replace an existing item by default; they fail with `conflict` (9). `upload --conflict replace` keeps the previous content as a version.
-- `rm` needs `--yes` and moves to the recycle bin. Keep the returned `id`: `restore` needs it, and OneDrive offers no way to list the recycle bin.
+- `rm` needs `--yes` and moves to the recycle bin. Keep the returned `id`: `restore` needs it, and the CLI cannot list the recycle bin.
 - `links create` gives access to anyone with the link unless `--scope users`. `permissions invite` emails people unless `--no-email`. Ask the account owner before running either.
-- Interrupted uploads resume when the same command runs again. `uploads list` shows what is pending.
+- Interrupted uploads resume when the same command runs again within 15 minutes; after that it starts over. `uploads list` shows what is pending.
 
 ## Event streams
 

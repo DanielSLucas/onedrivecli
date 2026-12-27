@@ -25,7 +25,7 @@ Items in JSON output:
 
 | Field | Meaning |
 |---|---|
-| `id`, `driveId`, `parentId` | Ids as Microsoft Graph returns them. |
+| `id`, `driveId`, `parentId` | Ids as OneDrive returns them. |
 | `ref` | What other commands accept as this item. |
 | `name`, `path` | `path` is null when OneDrive does not say, as in other people's drives. |
 | `kind` | `file`, `folder` or `package` (a OneNote notebook). |
@@ -145,10 +145,10 @@ Removing or moving a shortcut acts on the shortcut, not on the shared folder.
 ### `search`
 
 - **Usage:** `onedrivecli search <query> [--in FOLDER] [--limit 50] [--offline]`
-- **Options:** `--in` stays inside a folder; OneDrive searches the whole drive and the CLI keeps what is in it. `--offline` searches names in the local store: every word must match the start of a word of the name, ignoring case and accents; `--in` then takes a path or id.
+- **Options:** `--in` stays inside a folder; the whole drive is searched either way. `--offline` searches names in the local store: every word must match the start of a word of the name, ignoring case and accents; `--in` then takes a path or id.
 - **Example:** `onedrivecli search "quarterly report" --in /Documents`
-- **Output:** a list of items, best match first.
-- **Changes:** No. OneDrive searches names, metadata and contents, and can take a while to notice new files.
+- **Output:** a list of items.
+- **Changes:** No. Online, finds items whose name contains the text, ignoring case; contents are not searched, and a large drive can take tens of seconds.
 - **Exit codes:** `0`, `1`, `2`, `3`, `5`, `7`, `8`; with `--offline`, `5` means no local store yet.
 
 ### `recent`
@@ -157,7 +157,7 @@ Removing or moving a shortcut acts on the shortcut, not on the shared folder.
 - **Options:** `--offline` lists the last modified files of the local store.
 - **Example:** `onedrivecli recent --offline`
 - **Output:** a list of items.
-- **Changes:** No. Microsoft has deprecated the online list, which stops returning data after November 2026.
+- **Changes:** No. OneDrive on the web no longer uses the online list, so it may stop working; `--offline` does not depend on it.
 - **Exit codes:** `0`, `1`, `2`, `3`, `5`, `7`, `8`.
 
 ### `shared list`
@@ -166,7 +166,7 @@ Removing or moving a shortcut acts on the shortcut, not on the shared folder.
 - **Options:** `--limit` caps the number of items.
 - **Example:** `onedrivecli shared list`
 - **Output:** a list of items of other drives; `ref` names them.
-- **Changes:** No. Microsoft has deprecated this list, which stops returning data after November 2026. Sharing links keep working in every command.
+- **Changes:** No.
 - **Exit codes:** `0`, `1`, `2`, `3`, `5`, `7`, `8`.
 
 ## Transferring files
@@ -183,10 +183,10 @@ Removing or moving a shortcut acts on the shortcut, not on the shared folder.
 ### `upload`
 
 - **Usage:** `onedrivecli upload <local> <destination> [--conflict fail|rename|replace] [--recursive]`
-- **Options:** The destination is an existing folder or the new path of the file. `--conflict` decides what happens when the name is taken; `replace` keeps the old content as a version. `--recursive` uploads a directory, under its own name, into an existing folder; it merges with folders that exist and skips files already there with the same content, so repeating it continues where it stopped (with `rename`, a file whose name was taken is uploaded again).
+- **Options:** The destination is an existing folder or the new path of the file. `--conflict` decides what happens when the name is taken; `replace` keeps the old content as a version. `--recursive` uploads a directory, under its own name, into an existing folder; it merges with folders that exist and skips files already there with the same content, so repeating it continues where it stopped (with `rename`, a file whose name was taken is uploaded again, as `name (1).ext`).
 - **Example:** `onedrivecli upload ./video.mp4 /Videos/`
 - **Output:** the uploaded items.
-- **Changes:** Yes, remote; blocked by `--read-only`. Files over 4 MiB go in parts: when interrupted, the same command resumes if the local file did not change.
+- **Changes:** Yes, remote; blocked by `--read-only`. Files over 4 MiB go in parts: when interrupted, the same command resumes within 15 minutes if the local file did not change, and starts over after that. Until it ends, a new file shows up empty on OneDrive; `replace` keeps the old content until the end.
 - **Exit codes:** `0`, `1`, `2`, `3`, `4`, `5`, `7`, `8`, `9` if the name is taken.
 
 ### `uploads list`
@@ -202,7 +202,7 @@ Removing or moving a shortcut acts on the shortcut, not on the shared folder.
 - **Usage:** `onedrivecli uploads cancel <id>`
 - **Options:** Id from `uploads list`.
 - **Example:** `onedrivecli uploads cancel 0123456789abcdef`
-- **Changes:** Yes. Discards what was already sent; blocked by `--read-only`.
+- **Changes:** Yes. Discards what was already sent and the empty file that held the name; blocked by `--read-only`.
 - **Exit codes:** `0`, `1`, `2`, `3`, `4`, `5`, `7`, `8`.
 
 ## Organizing
@@ -239,14 +239,14 @@ Removing or moving a shortcut acts on the shortcut, not on the shared folder.
 - **Usage:** `onedrivecli rm <item> --yes`
 - **Options:** `--yes` confirms the removal.
 - **Example:** `onedrivecli rm /Projects/old --yes`
-- **Output:** `{ removed: { id, ref, name, path, kind } }`. Keep the id: OneDrive cannot list the recycle bin.
+- **Output:** `{ removed: { id, ref, name, path, kind } }`. Keep the id: the CLI cannot list the recycle bin.
 - **Changes:** Yes, remote; blocked by `--read-only`. Moves the item, and everything in a folder, to the recycle bin.
 - **Exit codes:** `0`, `1`, `2`, `3`, `4`, `5`, `7`, `8`.
 
 ### `restore`
 
 - **Usage:** `onedrivecli restore <id> [--to FOLDER] [--name NAME]`
-- **Options:** Id shown by `rm`. `--to` and `--name` change where it comes back.
+- **Options:** Id shown by `rm`. `--to` and `--name` move it after it comes back to its old place.
 - **Example:** `onedrivecli restore 'id:ITEM!101'`
 - **Output:** the restored item.
 - **Changes:** Yes, remote; blocked by `--read-only`.
@@ -261,7 +261,7 @@ Permissions in JSON output: `{ id, roles, link: { type, scope, webUrl }, granted
 ### `links create`
 
 - **Usage:** `onedrivecli links create <item> [--type view|edit|embed] [--scope anonymous|users] [--expires ISO] [--password-env VAR]`
-- **Options:** By default anyone with the link can view. `--scope users` limits it to invited people. The password is read from an environment variable, so it does not show in the process list. Expiration and password need a paid plan.
+- **Options:** By default anyone with the link can view. `--scope users` limits it to invited people; an `embed` link is always public. The password is read from an environment variable, so it does not show in the process list. Expiration and password need a paid plan.
 - **Example:** `onedrivecli links create /Photos/trip --type view`
 - **Output:** one [permission](#permissions).
 - **Changes:** Yes, remote: **gives access to the item**; blocked by `--read-only`. The same request returns the link that already exists.
@@ -363,5 +363,5 @@ These codes are defined in [`src/errors.ts`](../src/errors.ts) and are part of t
 | `5` | `not_found` | The item, account or local store does not exist. |
 | `6` | `ambiguous` | Reserved, for parity with teamscli; no command uses it today. |
 | `7` | `remote` | A request to OneDrive failed. |
-| `8` | `rate_limited` | OneDrive is throttling requests; `details.retryAfterSeconds` says how long to wait. |
+| `8` | `rate_limited` | OneDrive is throttling requests; `details.retryAfterSeconds`, when present, says how long to wait. |
 | `9` | `conflict` | An item or local file with that name already exists. |
