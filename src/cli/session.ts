@@ -13,7 +13,7 @@ export function secretStore(ctx: CommandContext): SecretStore {
 }
 
 /** Graph client for the selected account. Under `--read-only` nothing is saved, not even the rotated refresh token. */
-export function graphClient(ctx: CommandContext, { store = secretStore(ctx), login }: { store?: SecretStore; login?: TokenSet } = {}): GraphClient {
+export function graphClient(ctx: CommandContext, { store = secretStore(ctx), login, sleep }: { store?: SecretStore; login?: TokenSet; sleep?: (ms: number) => Promise<void> } = {}): GraphClient {
   const session = createSession({
     account: ctx.account,
     store,
@@ -22,7 +22,7 @@ export function graphClient(ctx: CommandContext, { store = secretStore(ctx), log
     persistRotation: !ctx.options.readOnly,
     ...(login ? { login } : {}),
   });
-  return createGraphClient({ fetch: ctx.fetch, session });
+  return createGraphClient({ fetch: ctx.fetch, session, ...(sleep ? { sleep } : {}) });
 }
 
 /** Who is signed in, from the drive itself: personal access tokens carry no readable claims. */

@@ -32,8 +32,9 @@ try {
 
   const packageDir = join(install, 'node_modules/onedrivecli');
   const main = join(packageDir, 'dist/main.js');
-  if (!existsSync(main)) {
-    throw new Error('The package is missing its executable.');
+  const migrations = join(packageDir, 'dist/store/migrations');
+  if (!existsSync(main) || !existsSync(join(migrations, '001_initial.sql'))) {
+    throw new Error('The package is missing its executable or SQLite migrations.');
   }
   if (!readFileSync(main, 'utf8').startsWith('#!/usr/bin/env node\n')) {
     throw new Error('The packaged executable is missing its Node.js shebang.');
@@ -43,15 +44,15 @@ try {
   }
 
   const help = npm('onedrivecli --help', ['exec', '--offline', '--prefix', install, '--', 'onedrivecli', '--help']);
-  if (!help.stdout.includes('Usage: onedrivecli') || !help.stdout.includes('auth status')) {
+  if (!help.stdout.includes('Usage: onedrivecli') || !help.stdout.includes('store stats')) {
     throw new Error(`The installed CLI did not print its command help.\n${help.stdout}${help.stderr}`);
   }
 
   const store = join(temp, 'store');
-  const status = npm('onedrivecli auth status', ['exec', '--offline', '--prefix', install, '--', 'onedrivecli', '--json', 'auth', 'status', '--store', store], 3);
-  const failure = JSON.parse(status.stdout);
-  if (failure.ok !== false || failure.error?.code !== 'auth_required') {
-    throw new Error(`Expected an auth_required JSON error; got ${status.stdout}`);
+  const stats = npm('onedrivecli store stats', ['exec', '--offline', '--prefix', install, '--', 'onedrivecli', '--json', 'store', 'stats', '--store', store], 5);
+  const failure = JSON.parse(stats.stdout);
+  if (failure.ok !== false || failure.error?.code !== 'not_found') {
+    throw new Error(`Expected a not_found JSON error; got ${stats.stdout}`);
   }
 
   console.log('verify:pack passed');
