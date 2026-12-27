@@ -3,7 +3,7 @@ import { locate, refuseRoot } from '../../onedrive/items.ts';
 import { invite, ROLES } from '../../onedrive/permissions.ts';
 import type { Permission } from '../../models.ts';
 import type { Command } from '../command.ts';
-import { argument, choice, TARGET_HELP, text, timestamp } from '../input.ts';
+import { argument, choice, TARGET_HELP, text, futureTimestamp } from '../input.ts';
 import { renderPermissions } from '../output.ts';
 import { oneDriveClient } from '../session.ts';
 
@@ -31,7 +31,7 @@ const command: Command<Permission[]> = {
     const notify = input.values['no-email'] !== true;
     const message = text(input, 'message');
     if (message && !notify) throw new CliError('usage', '--message goes in the email; remove it or --no-email.');
-    const expiresAt = timestamp(input, 'expires');
+    const expiresAt = futureTimestamp(input, 'expires', ctx.now());
     const client = oneDriveClient(ctx);
     const { item, content } = await locate(client, target);
     refuseRoot(item);

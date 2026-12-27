@@ -3,7 +3,7 @@ import { locate, refuseRoot } from '../../onedrive/items.ts';
 import { createLink, LINK_SCOPES, LINK_TYPES } from '../../onedrive/permissions.ts';
 import type { Permission } from '../../models.ts';
 import type { Command } from '../command.ts';
-import { argument, choice, TARGET_HELP, text, timestamp } from '../input.ts';
+import { argument, choice, TARGET_HELP, text, futureTimestamp } from '../input.ts';
 import { oneDriveClient } from '../session.ts';
 
 const command: Command<Permission> = {
@@ -24,7 +24,7 @@ const command: Command<Permission> = {
     const target = argument(input, 0, 'the item');
     const type = choice(input, 'type', LINK_TYPES, 'view');
     const scope = choice(input, 'scope', LINK_SCOPES, 'anonymous');
-    const expiresAt = timestamp(input, 'expires');
+    const expiresAt = futureTimestamp(input, 'expires', ctx.now());
     const variable = text(input, 'password-env');
     const password = variable === undefined ? undefined : ctx.env[variable];
     if (variable !== undefined && !password) throw new CliError('usage', `The environment variable ${variable} is empty or not set.`);

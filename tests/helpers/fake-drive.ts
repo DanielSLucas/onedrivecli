@@ -112,10 +112,10 @@ export function createFakeDrive(state: FakeState = newState(), { pageSize = 100 
     return touch(node);
   }
 
-  function freeName(parentId: string, name: string): string {
+  function freeName(parentId: string, name: string, open = ' ('): string {
     const dot = name.lastIndexOf('.') > 0 ? name.lastIndexOf('.') : name.length;
     for (let n = 1; ; n++) {
-      const candidate = `${name.slice(0, dot)} (${n})${name.slice(dot)}`;
+      const candidate = `${name.slice(0, dot)}${open}${n})${name.slice(dot)}`;
       if (!childNamed(parentId, candidate)) return candidate;
     }
   }
@@ -146,7 +146,7 @@ export function createFakeDrive(state: FakeState = newState(), { pageSize = 100 
     const body = (call.body ?? {}) as Record<string, any>;
     if (url.pathname.startsWith(`${SITE}/_api/`)) return site(call, url, body);
     if (!url.pathname.startsWith(DRIVE_API)) return fail(400, 'invalidRequest');
-    const path = url.pathname.slice(DRIVE_API.length).replace(/^\/drives\/drive-1(?=\/|$)/, '/drive');
+    const path = url.pathname.slice(DRIVE_API.length).replace(/^\/drives\/drive-1(?=\/|$)/, '/drive').replace(/^\/drive\/root\//, '/drive/items/root/');
 
     if (path === '/drive') return ok({ id: 'drive-1', driveType: 'personal', owner: { user: { id: 'user-1', displayName: 'Alice Example' } }, quota: { total: 1000, used: 10, remaining: 990, deleted: 0, state: 'normal' } });
     if (path === '/drive/recent') return page(url, live().filter((node) => !node.folder).map((node) => describe(node)));
@@ -164,9 +164,11 @@ export function createFakeDrive(state: FakeState = newState(), { pageSize = 100 
     const node = relativePath ? start && byPath(relativePath, start) : start;
     if (action === 'restore') {
       const removed = state.nodes.find(({ id, deleted }) => deleted && id === decodeURIComponent(rawId!));
-      if (!removed) return fail(404, 'itemNotFound');
-      // A folder or a name in the request are ignored.
-      if (childNamed(removed.parentId!, removed.name)) return conflict();
+      if (!removed) return node ? conflict() : fail(404, 'itemNotFound');
+      if (!byId(removed.parentId!)) return fail(404, 'itemNotFound');
+      // A folder or a name in the request are ignored, and whoever has the name now loses it.
+      const holder = childNamed(removed.parentId!, removed.name);
+      if (holder) touch(holder).name = freeName(removed.parentId!, removed.name, '(');
       const revive = (parent: Node) => { for (const child of state.nodes) if (child.deleted && child.parentId === parent.id) { child.deleted = false; revive(touch(child)); } };
       revive(removed);
       removed.deleted = false;
@@ -181,7 +183,8 @@ export function createFakeDrive(state: FakeState = newState(), { pageSize = 100 
         return ok(null, 204);
       case 'GET content': return ok(null, 302, { location: `${TRANSFER}/dl/${node.id}?tempauth=secret` });
       case 'GET delta': {
-        const since = Number(url.searchParams.get('token') ?? 0);
+        const token = url.searchParams.get('token') ?? 0;
+        const since = token === 'latest' ? state.seq : Number(token);
         const within = (item: Node): boolean => item.id === node.id || (item.parentId !== null && within(state.nodes.find(({ id }) => id === item.parentId)!));
         // The first listing is of the folder; after that, changes come from the whole drive.
         const changed = state.nodes.filter((item) => item.seq > since && (since > 0 || (within(item) && !item.deleted))).sort((a, b) => a.seq - b.seq);
@@ -265,7 +268,7 @@ export function createFakeDrive(state: FakeState = newState(), { pageSize = 100 
       return upload(node, /\/(\w+)\(uploadId=/.exec(method)?.[1] ?? '', literal('uploadId'), Number(literal('fileOffset')), toLatin1(call.body));
     }
     if (method === 'web/GetListUsingPath(DecodedUrl=@a1)/RenderListDataAsStream') {
-      const wanted = /<Value Type="Text">(.*?)<\/Value>/.exec(body.parameters.ViewXml)![1]!.replace(/&#(\d+);/g, (_all, code) => String.fromCharCode(code)).toLowerCase();
+      const wanted = (/<Value Type="Text">(.*?)<\/Value>/.exec(body.parameters.ViewXml)?.[1] ?? '').replace(/&#(\d+);/g, (_all, code) => String.fromCharCode(code)).toLowerCase();
       const skip = Number(url.searchParams.get('p_ID') ?? 0);
       const window = live().filter(({ parentId }) => parentId !== null);
       const rows = window.slice(skip, skip + pageSize).filter(({ name }) => name.toLowerCase().includes(wanted));

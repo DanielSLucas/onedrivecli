@@ -1,7 +1,8 @@
 import { CliError } from '../errors.ts';
 import type { DriveItem } from '../models.ts';
 import { errorStatus, ORIGIN, type OneDriveClient } from './client.ts';
-import { childOf, isFolder, locate, located, MY_DRIVE, pathSegments, refUrl, type ItemRef, type Located, type RawItem } from './items.ts';
+import { listChanges } from './delta.ts';
+import { childOf, isFolder, locate, located, MY_DRIVE, pathSegments, refUrl, requireValidName, type ItemRef, type Located, type RawItem } from './items.ts';
 import { absoluteUrl, encodePath, listItemUrl, siteItem, webUrl, type SiteItem } from './site.ts';
 
 /** `NameConflictBehavior` of a copy job that must not touch an existing item. */
@@ -26,7 +27,10 @@ export async function resolveDestination(client: OneDriveClient, target: string,
   const isPath = !target.startsWith('id:') && !/^https?:\/\//i.test(target);
   try {
     const { item, content } = await locate(client, target);
-    if (isFolder(item) && item.id !== movingId) return { folder: content, name: defaultName };
+    if (isFolder(item) && item.id !== movingId) {
+      requireValidName(defaultName);
+      return { folder: content, name: defaultName };
+    }
   } catch (error) {
     if (!isPath || errorStatus(error) !== 404) throw error;
     if (target.endsWith('/')) throw new CliError('not_found', `The destination folder "${target}" does not exist.`);
@@ -101,19 +105,119 @@ export async function deleteItem(client: OneDriveClient, item: ItemRef): Promise
   await client.request(refUrl(item), { method: 'DELETE' });
 }
 
-/** Brings an item back from the recycle bin to where it was, and then moves it to `folder` or `name` if given. */
+/**
+ * Brings an item back from the recycle bin, to where it was or to `folder` and `name`. When that place is
+ * taken it is a `conflict`, and everything stays as it was.
+ */
 export async function restoreItem(client: OneDriveClient, id: string, { folder, name }: { folder?: ItemRef; name?: string }): Promise<DriveItem> {
   const ref = { drive: MY_DRIVE, id };
-  if (name && /[\\/]/.test(name)) throw new CliError('usage', 'The name cannot contain "/"; use --to for the folder.');
+  if (name) requireValidName(name);
   if (folder && folder.drive !== MY_DRIVE) requireSameSite(await siteItem(client, { drive: MY_DRIVE, id: 'root' }), await siteItem(client, folder));
-  const { item } = located(await client.json<RawItem>(`${refUrl(ref)}/restore`, { method: 'POST', body: {} }), MY_DRIVE);
-  if (!folder && !name) return item;
+  await requireRemoved(client, ref);
+
+  // The service gives a restored item its old name even when another item has it now, and renames that other one.
+  // It does not say so, but the changes since this point do.
+  const start = await client.json<{ '@odata.deltaLink'?: string } | null>(`${MY_DRIVE}/root/delta?token=latest`);
+  const link = start?.['@odata.deltaLink'];
+  if (!link) throw new CliError('remote', 'OneDrive did not say where the change feed starts.');
+  const restored = await bringBack(client, ref);
+  const parent = { drive: MY_DRIVE, id: restored.parentId ?? 'root' };
+  const isOldPlace = (!folder || folder.id === parent.id) && (!name || name.toLowerCase() === restored.name.toLowerCase());
+  let displaced: DriveItem | null = null;
+  let isUndone = false;
   try {
-    return await moveItem(client, ref, { folder: folder ?? { drive: MY_DRIVE, id: item.parentId ?? 'root' }, name: name ?? item.name });
+    displaced = await findDisplaced(client, link, restored);
+    const putBack = async () => { if (displaced) await moveItem(client, { drive: MY_DRIVE, id: displaced.id }, { folder: parent, name: restored.name }); };
+    if (isOldPlace && !displaced) return name && name !== restored.name ? await moveItem(client, ref, { folder: parent, name }) : restored;
+    let reason: unknown = new CliError('conflict', `"${restored.path ?? restored.name}" exists again; use --name or --to to restore elsewhere.`);
+    if (!isOldPlace) {
+      try {
+        const moved = await moveRestored(client, restored, { folder: folder ?? parent, name: name ?? restored.name });
+        if (!displaced) return moved;
+        await putBack();
+        return located(await client.json<RawItem>(refUrl(ref)), MY_DRIVE).item;
+      } catch (error) {
+        if (!(error instanceof NotMoved)) throw error;
+        reason = error.cause;
+      }
+    }
+    await deleteItem(client, ref);
+    await putBack();
+    isUndone = true;
+    throw reason;
   } catch (error) {
-    if (error instanceof CliError) throw new CliError(error.code, `The item is back at ${item.path ?? 'its original folder'}, but could not be moved: ${error.message}`, error.details, { cause: error });
+    if (isUndone || !(error instanceof CliError)) throw error;
+    throw halfway(error, displaced?.name ?? null);
+  }
+}
+
+/** The restored item stayed where it was. */
+class NotMoved extends Error {}
+
+/** Moves the item; after a failure, looks where it is, because the answer may be all that failed. */
+async function moveRestored(client: OneDriveClient, restored: DriveItem, destination: Destination): Promise<DriveItem> {
+  const ref = { drive: MY_DRIVE, id: restored.id };
+  try {
+    return await moveItem(client, ref, destination);
+  } catch (error) {
+    const { item } = located(await client.json<RawItem>(refUrl(ref)), MY_DRIVE);
+    if (item.parentId === restored.parentId && item.name === restored.name) throw new NotMoved('', { cause: error });
+    return item;
+  }
+}
+
+function halfway(error: CliError, displacedName: string | null): CliError {
+  const other = displacedName ? `The item that had its name may now be called "${displacedName}".` : 'An item that had its name may have got a number, as in "name(1).txt".';
+  return new CliError(error.code, `The restore stopped halfway: look for the item in its old folder, the new one and the recycle bin. ${other} ${error.message}`, error.details, { cause: error });
+}
+
+/** Restores to the old place. When the answer is lost, the item itself tells whether it is back. */
+async function bringBack(client: OneDriveClient, ref: ItemRef): Promise<DriveItem> {
+  try {
+    return located(await client.json<RawItem>(`${refUrl(ref)}/restore`, { method: 'POST', body: {} }), ref.drive).item;
+  } catch (error) {
+    if (errorStatus(error) === 404) throw new CliError('not_found', 'The recycle bin has no item with that id. If its folder was removed too, restore the folder.', { status: 404 });
+    if ((errorStatus(error) ?? 500) < 500) throw error;
+    const raw = await client.json<RawItem>(refUrl(ref)).catch((failure: unknown) => {
+      if (errorStatus(failure) === 404 || !(error instanceof CliError)) throw error; // Still removed: nothing changed.
+      throw halfway(error, null);
+    });
+    return located(raw, ref.drive).item;
+  }
+}
+
+async function requireRemoved(client: OneDriveClient, ref: ItemRef): Promise<void> {
+  try {
+    await client.json(refUrl(ref));
+  } catch (error) {
+    if (errorStatus(error) === 404) return;
+    if (errorStatus(error) === 400) throw new CliError('not_found', 'The recycle bin has no item with that id.', { status: 400 });
     throw error;
   }
+  throw new CliError('usage', 'That item is not in the recycle bin.');
+}
+
+/**
+ * The item that lost its name to `restored`: now `name(1).ext`, or the first free number, in the same folder.
+ * Someone changing a file with such a name in this same second would be mistaken for it.
+ */
+async function findDisplaced(client: OneDriveClient, link: string, restored: DriveItem): Promise<DriveItem | null> {
+  // Folders too: `a.b` becomes `a(1).b`.
+  const dot = restored.name.lastIndexOf('.') > 0 ? restored.name.lastIndexOf('.') : restored.name.length;
+  const [stem, extension] = [restored.name.slice(0, dot).toLowerCase(), restored.name.slice(dot).toLowerCase()];
+  const numberOf = ({ id, parentId, name }: DriveItem) => {
+    const lower = name.toLowerCase();
+    if (id === restored.id || parentId !== restored.parentId || !lower.startsWith(`${stem}(`) || !lower.endsWith(`)${extension}`)) return 0;
+    const number = lower.slice(stem.length + 1, lower.length - extension.length - 1);
+    return /^\d+$/.test(number) ? Number(number) : 0;
+  };
+  let displaced: DriveItem | null = null;
+  for await (const { changes } of listChanges(client, link)) {
+    for (const change of changes) {
+      if (!change.deleted && numberOf(change.item) > (displaced ? numberOf(displaced) : 0)) displaced = change.item;
+    }
+  }
+  return displaced;
 }
 
 export interface CopyStatus {

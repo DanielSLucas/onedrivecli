@@ -117,6 +117,125 @@ test('a sharing link does not show in errors', async (t) => {
   assert.ok(!result.stdout.includes(Buffer.from(link).toString('base64url').slice(0, 12)), result.stdout);
 });
 
+test('restoring over a name in use changes nothing, and elsewhere leaves the item in use alone', async (t) => {
+  const { drive, run, json } = driveCli(t);
+  for (const [path, renamed] of [['/a.b.txt', 'c.txt'], ['/Docs/', 'Old']] as const) {
+    const id = drive.add(path, 'old');
+    await json('rm', `id:${id}`, '--yes');
+    const current = drive.add(path, 'new');
+    const nameOf = (item: string) => drive.state.nodes.find((node) => node.id === item && !node.deleted)?.name;
+    const name = nameOf(current);
+    assert.equal((await run('restore', id)).code, 9);
+    assert.deepEqual([nameOf(current), nameOf(id)], [name, undefined]);
+    assert.equal((await run('restore', id, '--name', name!)).code, 9);
+    assert.deepEqual([nameOf(current), nameOf(id)], [name, undefined]);
+    assert.equal((await json('restore', id, '--name', renamed)).name, renamed);
+    assert.deepEqual([nameOf(current), nameOf(id)], [name, renamed]);
+    assert.equal((await run('restore', id)).code, 2, 'it is not in the recycle bin');
+  }
+  assert.equal((await run('restore', 'ITEM!999')).code, 5);
+});
+
+test('restore recognizes the item it displaced by any of its possible names', async (t) => {
+  const { drive, run } = driveCli(t);
+  for (const path of ['/x.txt', '/a.b/', '/.env', '/a.tar.gz']) {
+    const id = drive.add(path, 'old');
+    await run('rm', path, '--yes');
+    const current = drive.add(path, 'new');
+    if (path === '/x.txt') drive.add('/x(1).txt', 'mine');
+    const before = drive.state.nodes.filter(({ deleted }) => !deleted).map((node) => [node.id, node.name]);
+    for (const args of [[], ['--to', '/'], ['--name', path.replaceAll('/', '').toUpperCase()]]) {
+      assert.equal((await run('restore', id, ...args)).code, 9, `${path} ${args}`);
+      assert.deepEqual(drive.state.nodes.filter(({ deleted }) => !deleted).map((node) => [node.id, node.name]), before);
+    }
+    assert.ok(before.some(([other]) => other === current));
+  }
+});
+
+test('a restore whose move fails changes nothing, and one whose answer is lost succeeds', async (t) => {
+  const { drive, run, json } = driveCli(t);
+  const id = drive.add('/x.txt', 'old');
+  await run('rm', '/x.txt', '--yes');
+  const current = drive.add('/x.txt', 'new');
+  const nameOf = (item: string) => drive.state.nodes.find((node) => node.id === item && !node.deleted)?.name;
+  const isMove = (url: string) => url.includes('MoveFileByPath');
+  let moves = 0;
+  drive.hooks.intercept = ({ url }) => (isMove(url) && ++moves === 1 ? new Response(null, { status: 500 }) : undefined);
+  const failed = await run('restore', id, '--name', 'z.txt');
+  assert.equal(failed.code, 7);
+  assert.doesNotMatch(failed.stderr, /halfway/);
+  assert.deepEqual([nameOf(current), nameOf(id)], ['x.txt', undefined]);
+
+  moves = 0;
+  drive.hooks.intercept = ({ url }) => {
+    if (!isMove(url) || ++moves > 1) return undefined;
+    drive.state.nodes.find((node) => node.id === id)!.name = 'z.txt';
+    return new Response(null, { status: 504 });
+  };
+  assert.equal((await json('restore', id, '--name', 'z.txt')).name, 'z.txt');
+  assert.deepEqual([nameOf(current), nameOf(id)], ['x.txt', 'z.txt']);
+});
+
+test('a restore cut halfway says what may have changed name; a lost answer does not cut it', async (t) => {
+  const { drive, run } = driveCli(t);
+  const id = drive.add('/x.txt', 'old');
+  await run('rm', '/x.txt', '--yes');
+  drive.add('/x.txt', 'new');
+  let restored = false;
+  drive.hooks.intercept = ({ url, method }) => {
+    restored ||= url.endsWith('/restore');
+    return restored && method === 'DELETE' ? new Response(null, { status: 502 }) : undefined;
+  };
+  const cut = await run('restore', id);
+  assert.equal(cut.code, 7);
+  assert.match(cut.stderr, /halfway.*"x\(1\)\.txt"/);
+
+  const other = drive.add('/y.txt', 'old');
+  drive.hooks.intercept = null;
+  await run('rm', '/y.txt', '--yes');
+  drive.hooks.intercept = ({ url }) => (url.endsWith('/restore') ? new Response(null, { status: 500 }) : undefined);
+  assert.doesNotMatch((await run('restore', other)).stderr, /halfway/, 'nothing was restored');
+  drive.hooks.intercept = ({ url }) => {
+    if (!url.endsWith('/restore')) return undefined;
+    drive.hooks.intercept = null;
+    drive.state.nodes.find((node) => node.id === other)!.deleted = false;
+    return new Response(null, { status: 504 });
+  };
+  assert.equal((await run('restore', other)).code, 0);
+});
+
+test('names OneDrive does not allow are refused before any request', async (t) => {
+  const { home, drive, run } = driveCli(t);
+  writeFileSync(join(home, 'what?.txt'), 'x');
+  for (const args of [['stat', '/a?.txt'], ['mkdir', '/a:b'], ['mkdir', '/a '], ['upload', join(home, 'what?.txt'), '/a*']]) {
+    const result = await run(...args);
+    assert.equal(result.code, 2, args.join(' '));
+    assert.match(result.stderr, /does not allow the name/);
+  }
+  assert.equal(drive.calls.length, 0);
+  assert.equal((await run('upload', join(home, 'what?.txt'), '/')).code, 2);
+  assert.equal((await run('upload', join(home, 'what?.txt'), '/what.txt')).code, 0, 'the local name is not used');
+});
+
+test('search checks characters the service cannot filter by', async (t) => {
+  const { drive, json, run } = driveCli(t);
+  for (const name of ['trip🏖99.txt', 'trip 🏖.txt', 'trip.txt', '🏖.txt']) drive.add(`/${name}`);
+  assert.deepEqual((await json('search', 'trip 🏖')).map((item: any) => item.name), ['trip 🏖.txt']);
+  assert.equal((await json('search', 'trip')).length, 3);
+  assert.equal((await run('search', '🏖')).code, 2);
+});
+
+test('an inherited or unknown permission is not reported as removed', async (t) => {
+  const { drive, run, json } = driveCli(t);
+  drive.add('/a.txt', 'x');
+  const link = await json('links', 'create', '/a.txt');
+  assert.equal((await run('permissions', 'update', '/a.txt', link.id, '--role', 'write')).code, 2);
+  drive.state.nodes.at(-1)!.permissions[0]!.inheritedFrom = { id: 'ROOT' };
+  assert.equal((await run('permissions', 'remove', '/a.txt', link.id, '--yes')).code, 2);
+  assert.equal((await run('permissions', 'remove', '/a.txt', 'nope', '--yes')).code, 5);
+  assert.equal((await run('links', 'create', '/a.txt', '--expires', '2020-01-01')).code, 2);
+});
+
 test('the names OneDrive reports in its errors are not printed', async (t) => {
   const { drive, run } = driveCli(t);
   drive.hooks.intercept = ({ url }) => (url.includes('AddUsingPath') ? Response.json({ 'odata.error': { code: '-2130575257, Microsoft.SharePoint.SPException', message: { value: 'created by alice@example.com' } } }, { status: 400 }) : undefined);

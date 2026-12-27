@@ -97,11 +97,22 @@ export async function invite(client: OneDriveClient, item: ItemRef, { emails, ro
 }
 
 export async function updatePermission(client: OneDriveClient, item: ItemRef, id: string, role: Role): Promise<Permission> {
-  return toPermission(await client.json<RawPermission>(permissionUrl(item, id), { method: 'PATCH', body: { roles: [role] } }));
+  const permission = await ownPermission(client, item, id);
+  if (permission.link) throw new CliError('usage', 'What a link allows cannot be changed; create another one and remove this.');
+  return toPermission(await client.json<RawPermission>(permissionUrl(item, permission.id), { method: 'PATCH', body: { roles: [role] } }));
 }
 
 export async function removePermission(client: OneDriveClient, item: ItemRef, id: string): Promise<void> {
-  await client.request(permissionUrl(item, id), { method: 'DELETE' });
+  const permission = await ownPermission(client, item, id);
+  await client.request(permissionUrl(item, permission.id), { method: 'DELETE' });
+}
+
+/** OneDrive accepts changes to an inherited permission and does nothing. */
+async function ownPermission(client: OneDriveClient, item: ItemRef, id: string): Promise<Permission> {
+  const permission = (await listPermissions(client, item)).find((candidate) => candidate.id.toLowerCase() === id.toLowerCase());
+  if (!permission) throw new CliError('not_found', 'The item has no permission with that id; see "onedrivecli permissions list".');
+  if (permission.isInherited) throw new CliError('usage', 'That permission comes from a folder above; change it there.');
+  return permission;
 }
 
 function permissionUrl(item: ItemRef, id: string): string {

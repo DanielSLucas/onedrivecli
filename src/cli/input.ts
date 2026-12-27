@@ -36,12 +36,13 @@ export function choice<const T extends string>(input: CommandInput, name: string
   return value as T;
 }
 
-/** An ISO 8601 date or timestamp, normalized to UTC. */
-export function timestamp(input: CommandInput, name: string): string | undefined {
+/** An ISO 8601 date or timestamp still to come, normalized to UTC. */
+export function futureTimestamp(input: CommandInput, name: string, now: Date): string | undefined {
   const value = text(input, name);
   if (value === undefined) return undefined;
   const date = new Date(value);
   if (!/^\d{4}-\d{2}-\d{2}/.test(value) || Number.isNaN(date.valueOf())) throw new CliError('usage', `--${name} must be a valid ISO 8601 timestamp.`);
+  if (date <= now) throw new CliError('usage', `--${name} must be in the future.`);
   return date.toISOString();
 }
 

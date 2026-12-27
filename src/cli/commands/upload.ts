@@ -2,7 +2,7 @@ import { readdir } from 'node:fs/promises';
 import { basename, join, resolve } from 'node:path';
 import { CliError } from '../../errors.ts';
 import { ensureFolder, requireFolder, resolveDestination, type Destination } from '../../onedrive/changes.ts';
-import { listChildren } from '../../onedrive/items.ts';
+import { listChildren, requireValidName } from '../../onedrive/items.ts';
 import type { DriveItem } from '../../models.ts';
 import { CONFLICT_CHOICES, createSessionStore, sessionId } from '../../transfer/sessions.ts';
 import { hasSameContent, localKind, uploadFile } from '../../transfer/upload.ts';
@@ -40,10 +40,12 @@ const command: Command<DriveItem[]> = {
       ctx.log(`Uploaded ${destination.name}`);
     }
     async function sendDirectory(path: string, destination: Destination): Promise<void> {
+      requireValidName(destination.name);
       const { content } = await ensureFolder(client, destination.folder, destination.name);
       const present = new Map<string, DriveItem>();
       for await (const { item } of listChildren(client, content)) present.set(item.name.toLowerCase(), item);
       for (const entry of (await readdir(path, { withFileTypes: true })).sort((a, b) => (a.name < b.name ? -1 : 1))) {
+        if (entry.isFile()) requireValidName(entry.name);
         const child = { folder: content, name: entry.name };
         if (entry.isDirectory()) await sendDirectory(join(path, entry.name), child);
         else if (entry.isFile()) {

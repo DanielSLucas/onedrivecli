@@ -46,7 +46,7 @@ Drive paths are relative to `/_api/v2.0`, SharePoint ones to `/personal/<drive>/
 | `mv`, rename a folder | `POST web/Lists(@a1)/GetItemById(@a2)` with `X-HTTP-Method: MERGE` and `FileLeafRef` | C, addressing the item as `web/GetListUsingPath(…)/items(…)` |
 | `mv` to another folder, `cp` | `POST site/CreateCopyJobs`, then `site/GetCopyJobProgress` until `JobEnd` | C |
 | `rm` | `DELETE /drive/items/<id>` | C |
-| `restore` | `POST /drive/items/<id>/restore` | N; the page restores by recycle bin entry |
+| `restore` | `POST /drive/items/<id>/restore`, between two reads of `/drive/root/delta` | N; the page restores by recycle bin entry |
 | `versions list` | `GET web/GetListItemUsingPath(DecodedUrl=@a1)/versions` | C |
 | `versions restore` | `POST web/GetFileByServerRelativePath(…)/versions/RestoreByLabel(versionLabel=@a2)` | C |
 | `links create` | `POST web/Lists(@a1)/GetItemById(@a2)/ShareLink` | C |
@@ -67,10 +67,11 @@ Found by trying each endpoint. The fake drive in `tests/helpers/fake-drive.ts` r
 
 - `parentReference.path` is not URL-encoded: do not decode it.
 - The delta of a folder also brings the folders above it and, after the first listing, changes from anywhere in the drive. `sync` drops what is outside.
-- `search(q=…)` answers `501`. The name filter reads the whole library in pages, and a page may have no match and still be followed by another; a whole drive can take tens of seconds.
+- `search(q=…)` answers `501`. The name filter reads the whole library in pages, and a page may have no match and still be followed by another; a whole drive can take tens of seconds. Characters outside the BMP, such as emoji, make the service ignore the filter, so the CLI leaves them out and checks the names itself.
 
 **Names**
 
+- `?`, `*`, `<`, `>` and a space at the end are answered with `401`, as if the login had expired; a space at the start, with a `400`. The CLI refuses such names before asking.
 - A taken name is a `400` with code `-2130575257`. The message of these errors can hold the e-mail of whoever created the item, so the CLI never prints it.
 - `CustomizedItemName` in a copy job is URL-decoded by the service, unlike every other name: `%` goes as `%25`.
 - Setting `FileLeafRef` on a file silently keeps the old extension. That is why files are renamed with `MoveFileByPath`.
@@ -90,11 +91,12 @@ Found by trying each endpoint. The fake drive in `tests/helpers/fake-drive.ts` r
 
 **Recycle bin**
 
-- `restore` ignores a name or folder in the request. The CLI restores in place and then moves.
+- `restore` ignores a name or folder in the request, and takes the old name even from an item that has it now: that one silently becomes `name(1).ext`, or the first free number. The entries of the recycle bin do not tell the item's id, so the CLI cannot check first. It marks the change feed (`/drive/root/delta?token=latest`), restores, reads what changed and undoes it when another item lost its name.
 
 **Links**
 
 - `linkKind` decides the access whatever `role` says: 4 views, 5 edits, 6 follows `role` and is needed for a password or for specific people. `ShareId` in the answer is the id of the permission.
+- Deleting an inherited permission answers with success and does nothing.
 
 ## Capturing again
 

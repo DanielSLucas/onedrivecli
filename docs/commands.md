@@ -19,7 +19,7 @@ Under the state root, each account has `accounts/<account>/` with `onedrive.db` 
 
 ## Items
 
-Where a command takes an `<item>`, `[folder]` or remote `<destination>`, use a path (`/Documents/a.txt`), an id (`id:ITEM`, or `id:DRIVE/ITEM` in another drive) or a sharing link. A destination that does not exist yet must be a path. Paths go through shortcuts to shared folders.
+Where a command takes an `<item>`, `[folder]` or remote `<destination>`, use a path (`/Documents/a.txt`), an id (`id:ITEM`, or `id:DRIVE/ITEM` in another drive) or a sharing link. A destination that does not exist yet must be a path. Paths go through shortcuts to shared folders. Names cannot contain `" * : < > ? / \ |` nor start or end with a space.
 
 Items in JSON output:
 
@@ -27,7 +27,7 @@ Items in JSON output:
 |---|---|
 | `id`, `driveId`, `parentId` | Ids as OneDrive returns them. |
 | `ref` | What other commands accept as this item. |
-| `name`, `path` | `path` is null when OneDrive does not say, as in other people's drives. |
+| `name`, `path` | `path` is null when OneDrive does not say, and for items named as `id:DRIVE/ITEM`. |
 | `kind` | `file`, `folder` or `package` (a OneNote notebook). |
 | `size`, `mimeType`, `childCount` | Size in bytes; for a folder, of everything in it. |
 | `quickXorHash` | Hash of a file's content, in base64; null when OneDrive gives none. |
@@ -148,7 +148,7 @@ Removing or moving a shortcut acts on the shortcut, not on the shared folder.
 - **Options:** `--in` stays inside a folder; the whole drive is searched either way. `--offline` searches names in the local store: every word must match the start of a word of the name, ignoring case and accents; `--in` then takes a path or id.
 - **Example:** `onedrivecli search "quarterly report" --in /Documents`
 - **Output:** a list of items.
-- **Changes:** No. Online, finds items whose name contains the text, ignoring case; contents are not searched, and a large drive can take tens of seconds.
+- **Changes:** No. Online, finds items whose name contains the text, ignoring case; contents are not searched, emoji and rare characters need other text with them, and a large drive can take tens of seconds.
 - **Exit codes:** `0`, `1`, `2`, `3`, `5`, `7`, `8`; with `--offline`, `5` means no local store yet.
 
 ### `recent`
@@ -174,10 +174,10 @@ Removing or moving a shortcut acts on the shortcut, not on the shared folder.
 ### `download`
 
 - **Usage:** `onedrivecli download <item> [--out PATH] [--recursive] [--force]`
-- **Options:** `--out` is a file or an existing directory; the current directory by default. `--recursive` downloads a folder, always into a directory with its name inside `--out`. `--force` replaces local files.
+- **Options:** `--out` is a file or a directory; one that does not exist yet needs a trailing `/`. The current directory by default. `--recursive` downloads a folder, always into a directory with its name inside `--out`. `--force` replaces local files.
 - **Example:** `onedrivecli download /Documents/report.pdf --out ./report.pdf`
 - **Output:** `[{ path, bytes }]`, one per file. OneNote notebooks are skipped with a warning.
-- **Changes:** Yes, local files; blocked by `--read-only`. A file appears under its name only once complete.
+- **Changes:** Yes, local files; blocked by `--read-only`. A file appears under its name only once complete; a killed download can leave a `.onedrivecli-*.part` file behind.
 - **Exit codes:** `0`, `1`, `2`, `3`, `4`, `5`, `7`, `8`, `9` if the local file exists.
 
 ### `upload`
@@ -186,7 +186,7 @@ Removing or moving a shortcut acts on the shortcut, not on the shared folder.
 - **Options:** The destination is an existing folder or the new path of the file. `--conflict` decides what happens when the name is taken; `replace` keeps the old content as a version. `--recursive` uploads a directory, under its own name, into an existing folder; it merges with folders that exist and skips files already there with the same content, so repeating it continues where it stopped (with `rename`, a file whose name was taken is uploaded again, as `name (1).ext`).
 - **Example:** `onedrivecli upload ./video.mp4 /Videos/`
 - **Output:** the uploaded items.
-- **Changes:** Yes, remote; blocked by `--read-only`. Files over 4 MiB go in parts: when interrupted, the same command resumes within 15 minutes if the local file did not change, and starts over after that. Until it ends, a new file shows up empty on OneDrive; `replace` keeps the old content until the end.
+- **Changes:** Yes, remote; blocked by `--read-only`. Files over 4 MiB go in parts: when interrupted, the same command resumes within about 15 minutes if the local file did not change, and starts over after that. Until it ends, a new file shows up empty on OneDrive; `replace` keeps the old content until the end.
 - **Exit codes:** `0`, `1`, `2`, `3`, `4`, `5`, `7`, `8`, `9` if the name is taken.
 
 ### `uploads list`
@@ -246,7 +246,7 @@ Removing or moving a shortcut acts on the shortcut, not on the shared folder.
 ### `restore`
 
 - **Usage:** `onedrivecli restore <id> [--to FOLDER] [--name NAME]`
-- **Options:** Id shown by `rm`. `--to` and `--name` move it after it comes back to its old place.
+- **Options:** Id shown by `rm`. `--to` and `--name` choose another place. An item removed along with its folder comes back with the folder.
 - **Example:** `onedrivecli restore 'id:ITEM!101'`
 - **Output:** the restored item.
 - **Changes:** Yes, remote; blocked by `--read-only`.
@@ -288,7 +288,7 @@ Permissions in JSON output: `{ id, roles, link: { type, scope, webUrl }, granted
 ### `permissions update`
 
 - **Usage:** `onedrivecli permissions update <item> <permission-id> --role read|write`
-- **Options:** Permission id from `permissions list`.
+- **Options:** Permission id from `permissions list`. What a link allows cannot be changed.
 - **Example:** `onedrivecli permissions update /Photos/trip PERMISSION --role read`
 - **Output:** the permission.
 - **Changes:** Yes, remote; blocked by `--read-only`.

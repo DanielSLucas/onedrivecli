@@ -46,7 +46,15 @@ export function refUrl({ drive, id }: ItemRef): string {
 export function pathSegments(path: string): string[] {
   const segments = path.split('/').filter((segment) => segment !== '' && segment !== '.');
   if (segments.includes('..')) throw new CliError('usage', 'OneDrive paths cannot contain "..".');
+  segments.forEach(requireValidName);
   return segments;
+}
+
+/** Names OneDrive refuses. It answers some of them as if the login had expired, so they must not get there. */
+export function requireValidName(name: string): void {
+  if (/["*:<>?/\\|]|^ | $/.test(name)) {
+    throw new CliError('usage', `OneDrive does not allow the name "${name}": it cannot contain " * : < > ? / \\ | or start or end with a space.`);
+  }
 }
 
 export function pathUrl(path: string): string {
