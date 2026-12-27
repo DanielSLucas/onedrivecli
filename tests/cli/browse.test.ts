@@ -33,7 +33,7 @@ test('stat maps the item and never exposes its download link', async (t) => {
   drive.add('/My docs/Sub 100%/d.txt', 'hello');
   const item = await json('stat', '/My docs/Sub 100%/d.txt');
   assert.deepEqual({ ...item, id: 0, parentId: 0, eTag: 0, webUrl: 0 }, {
-    id: 0, ref: `id:${item.id}`, driveId: 'drive-1', parentId: 0, name: 'd.txt', path: '/My docs/Sub 100%/d.txt', kind: 'file', size: 5, mimeType: 'text/plain', childCount: null,
+    id: 0, ref: `id:${item.id}`, driveId: 'drive-1', parentId: 0, name: 'd.txt', path: '/My docs/Sub 100%/d.txt', kind: 'file', size: 5, mimeType: 'text/plain', quickXorHash: 'aCgDG9jwBgAAAAAABQAAAAAAAAA=', childCount: null,
     createdAt: '2026-01-01T10:00:00.000Z', modifiedAt: '2026-01-01T10:00:00.000Z', webUrl: 0, eTag: 0, isShared: false, remote: null,
   });
   const root = await json('stat', '/');

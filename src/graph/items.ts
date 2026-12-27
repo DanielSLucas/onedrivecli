@@ -21,7 +21,7 @@ export interface RawItem {
   id?: string;
   name?: string;
   size?: number;
-  file?: { mimeType?: string };
+  file?: { mimeType?: string; hashes?: { quickXorHash?: string } };
   folder?: { childCount?: number };
   package?: { type?: string };
   root?: unknown;
@@ -175,6 +175,7 @@ export function toItem(raw: RawItem, drive: string | null = MY_DRIVE): DriveItem
     kind: kindOf(source),
     size: source.size ?? null,
     mimeType: source.file?.mimeType ?? null,
+    quickXorHash: source.file?.hashes?.quickXorHash ?? null,
     childCount: source.folder?.childCount ?? null,
     createdAt: timestamp(source.createdDateTime),
     modifiedAt: timestamp(source.lastModifiedDateTime),

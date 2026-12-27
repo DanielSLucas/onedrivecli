@@ -1,3 +1,4 @@
+import { createQuickXorHash } from '../../src/transfer/hash.ts';
 import { TOKEN_URL, tokenResponse } from './fake-auth.ts';
 
 // A stateful stand-in for the part of Microsoft Graph the CLI uses, with invented data.
@@ -77,11 +78,15 @@ export function createFakeDrive(state: FakeState = newState(), { pageSize = 100 
     return {
       id: node.id, name: node.name, size: node.content.length, eTag: `"${node.id},${node.seq}"`,
       createdDateTime: TIME, lastModifiedDateTime: node.modified, webUrl: `https://onedrive.example.com/${encodeURIComponent(node.id)}`,
-      ...(node.folder ? { folder: { childCount: childrenOf(node.id).length } } : { file: { mimeType: 'text/plain' }, '@microsoft.graph.downloadUrl': `${TRANSFER}/dl/${node.id}?tempauth=secret` }),
+      ...(node.folder ? { folder: { childCount: childrenOf(node.id).length } } : { file: { mimeType: 'text/plain', hashes: { quickXorHash: hashOf(node.content) } }, '@microsoft.graph.downloadUrl': `${TRANSFER}/dl/${node.id}?tempauth=secret` }),
       ...(node.parentId === null ? { root: {} } : { parentReference: { driveId: 'drive-1', id: parent!.id, ...(withPath ? { path: `/drive/root:${pathOf(parent!)}` } : {}) } }),
       ...(node.permissions.length ? { shared: { scope: 'users' } } : {}),
       ...(node.deleted ? { deleted: { state: 'deleted' } } : {}),
     };
+  }
+
+  function isWithin(node: Node | undefined, folder: Node): boolean {
+    return node !== undefined && (node === folder || (node.parentId !== null && isWithin(byId(node.parentId), folder)));
   }
 
   function removeTree(node: Node): void {
@@ -152,6 +157,8 @@ export function createFakeDrive(state: FakeState = newState(), { pageSize = 100 
       const removed = state.nodes.find(({ id, deleted }) => deleted && id === decodeURIComponent(rawId!));
       if (!removed) return fail(404, 'itemNotFound');
       if (childNamed(body.parentReference?.id ?? removed.parentId, body.name ?? removed.name)) return conflict();
+      const revive = (parent: Node) => { for (const child of state.nodes) if (child.deleted && child.parentId === parent.id) { child.deleted = false; revive(touch(child)); } };
+      revive(removed);
       Object.assign(removed, { deleted: false, parentId: body.parentReference?.id ?? removed.parentId, name: body.name ?? removed.name });
       return ok(describe(touch(removed)));
     }
@@ -193,6 +200,7 @@ export function createFakeDrive(state: FakeState = newState(), { pageSize = 100 
       case 'PATCH ': {
         const parentId = body.parentReference?.id ?? node.parentId;
         const name = body.name ?? node.name;
+        if (isWithin(byId(parentId), node)) return fail(400, 'invalidRequest');
         const other = childNamed(parentId, name);
         if (other && other !== node) return conflict();
         Object.assign(node, { parentId, name });
@@ -203,6 +211,7 @@ export function createFakeDrive(state: FakeState = newState(), { pageSize = 100 
         return ok(null, 204);
       case 'POST copy': {
         const name = body.name ?? node.name;
+        if (isWithin(byId(body.parentReference.id), node)) return fail(400, 'invalidRequest');
         const key = `cp${++state.seq}`;
         state.copies[key] = childNamed(body.parentReference.id, name)
           ? { status: 'failed', error: { code: 'nameAlreadyExists' } }
@@ -325,6 +334,12 @@ export function createFakeDrive(state: FakeState = newState(), { pageSize = 100 
     exists: (path: string) => byPath(path) !== undefined,
     remove: (path: string) => removeTree(byPath(path)!),
   };
+}
+
+function hashOf(content: string): string {
+  const hash = createQuickXorHash();
+  hash.update(Buffer.from(content, 'latin1'));
+  return hash.digest();
 }
 
 function toLatin1(body: unknown): string {

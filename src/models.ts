@@ -42,6 +42,8 @@ export interface DriveItem {
   kind: ItemKind;
   size: number | null;
   mimeType: string | null;
+  /** Content hash OneDrive computes for files, in base64; null when it gives none. */
+  quickXorHash: string | null;
   childCount: number | null;
   createdAt: string | null;
   modifiedAt: string | null;
