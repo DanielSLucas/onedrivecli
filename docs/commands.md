@@ -44,7 +44,7 @@ Removing or moving a shortcut acts on the shortcut, not on the shared folder.
 `ls`, `tree` and `stat` with `--offline` read what the last [`sync`](#sync) stored: no request and no login. The output has the same format and fields as online, with these differences:
 
 - An item is named by path or id; sharing links need the network.
-- Values are the ones of the last sync, and a field is null when OneDrive did not send it then. `webUrl` opens the same item, but may be written differently. `path` is also filled for items named as `id:DRIVE/ITEM`, and `ref` is always `id:ITEM`.
+- Values are the ones of the last sync, and a field is null when OneDrive did not send it then. The `size` of a folder may stay behind, because OneDrive does not always report it as a change. `webUrl` opens the same item, but may be written differently. `path` is also filled for items named as `id:DRIVE/ITEM`, and `ref` is always `id:ITEM`.
 - What is behind a shortcut to a shared folder is not synced: `ls` on it is `not_found`, and `tree` skips it with a warning.
 - Without a local store, or when the item is not in it, the error is `not_found` (`5`). An item created after the last sync is one of those: run `sync` again.
 - With `--json`, the envelope has two more fields next to `data`. `isPartial` is true when the sync that covers the folder has not finished its full listing, so items may be missing; a warning also goes to stderr. `syncedAt` is when that sync last stored something.
