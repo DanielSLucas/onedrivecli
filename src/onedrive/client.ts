@@ -1,4 +1,4 @@
-import { CliError } from '../errors.ts';
+import { CliError, NetworkError } from '../errors.ts';
 
 /** Where OneDrive on the web keeps personal drives; see docs/web-api.md. */
 export const ORIGIN = 'https://my.microsoftpersonalcontent.com';
@@ -175,8 +175,8 @@ async function responseError(response: Response, where: string, authenticated: b
   return new CliError('remote', `OneDrive request failed: ${status}${code ? ` ${code}` : ''} (${where}).`, details);
 }
 
-function connectionError(error: unknown, where: string, timedOut: boolean): CliError {
-  return new CliError('remote', timedOut ? `OneDrive did not answer in time (${where}).` : `Could not reach OneDrive (${where}).`, null, { cause: error });
+function connectionError(error: unknown, where: string, timedOut: boolean): NetworkError {
+  return new NetworkError(timedOut ? `OneDrive did not answer in time (${where}).` : `Could not reach OneDrive (${where}).`, error);
 }
 
 /** `Retry-After` in seconds or as an HTTP date; exponential backoff from 1 s when absent. */

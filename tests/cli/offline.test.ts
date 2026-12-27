@@ -110,6 +110,7 @@ test('a shortcut to a shared folder is listed, but not what is in it', async (t)
   assert.equal(listed.code, 5);
   assert.match(listed.stderr, /shortcut/);
   assert.match((await run('stat', '/Team/x.txt', '--offline')).stderr, /shortcut/);
+  assert.equal((await run('search', 'x', '--in', '/Team', '--offline')).code, 5);
 });
 
 test('a folder synced on its own does not outlive its removal once the whole drive is synced', async (t) => {

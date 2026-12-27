@@ -7,7 +7,7 @@ import type { DriveItem } from '../../models.ts';
 import { searchItems as searchStore } from '../../store/items.ts';
 import type { Command } from '../command.ts';
 import { positiveInteger, text } from '../input.ts';
-import { locateStored, withStore } from '../offline.ts';
+import { answerOnline, locateStoredFolder, withStore } from '../offline.ts';
 import { renderItemPaths } from '../output.ts';
 import { oneDriveClient } from '../session.ts';
 
@@ -29,20 +29,21 @@ const command: Command<DriveItem[]> = {
     if (!query) throw new CliError('usage', 'Missing the search query: pass it after the command.');
     const limit = positiveInteger(input, 'limit', 50);
     const folder = text(input, 'in');
-    if (input.values.offline === true) {
-      return withStore(ctx, (db) => searchStore(db, query, { limit, ...(folder === undefined ? {} : { folderId: storedFolder(db, folder) }) }));
-    }
-    const client = oneDriveClient(ctx);
-    if (folder === undefined) return take(searchItems(client, null, query), limit);
-    return take(searchItems(client, await requireFolder(client, folder), query), limit);
+    const stored = (db: DatabaseSync) => {
+      const scope = folder === undefined ? null : locateStoredFolder(db, folder);
+      return { data: searchStore(db, query, { limit, ...(scope ? { folderId: scope.id } : {}) }), scope };
+    };
+    if (input.values.offline === true) return withStore(ctx, stored).data;
+    return answerOnline(ctx, async () => {
+      const client = oneDriveClient(ctx);
+      return take(searchItems(client, folder === undefined ? null : await requireFolder(client, folder), query), limit);
+    }, (db) => {
+      // OneDrive finds any text; the store indexes words, so an empty result here would be a wrong answer.
+      if (!/[\p{L}\p{N}]/u.test(query)) throw new CliError('usage', 'It only finds words with letters or numbers.');
+      return stored(db);
+    });
   },
   render: renderItemPaths,
 };
 
 export default command;
-
-function storedFolder(db: DatabaseSync, folder: string): string {
-  const item = locateStored(db, folder);
-  if (item.kind !== 'folder') throw new CliError('not_found', `The folder "${folder}" is not in the local store.`);
-  return item.id;
-}

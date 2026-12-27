@@ -7,6 +7,7 @@ export const GLOBAL_OPTIONS = {
   json: { type: 'boolean', default: false },
   events: { type: 'boolean', default: false },
   'read-only': { type: 'boolean', default: false },
+  'no-fallback': { type: 'boolean', default: false },
   help: { type: 'boolean', short: 'h', default: false },
 } as const satisfies ParseArgsOptionsConfig;
 
@@ -16,6 +17,8 @@ export interface GlobalOptions {
   json: boolean;
   events: boolean;
   readOnly: boolean;
+  /** Fail when OneDrive cannot be reached, instead of answering from the local store. */
+  noFallback: boolean;
 }
 
 export interface CommandContext {

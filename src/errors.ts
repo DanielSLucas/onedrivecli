@@ -25,3 +25,10 @@ export class CliError extends Error {
     this.details = details;
   }
 }
+
+/** The service could not be reached or stopped answering: no connection, DNS, timeout, dropped. An error it answered with is not one of these. */
+export class NetworkError extends CliError {
+  constructor(message: string, cause: unknown) {
+    super('remote', message, null, { cause });
+  }
+}

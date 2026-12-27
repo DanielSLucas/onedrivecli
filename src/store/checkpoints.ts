@@ -10,16 +10,32 @@ export function listCheckpoints(db: DatabaseSync): Checkpoint[] {
   return db.prepare('SELECT * FROM checkpoints ORDER BY path').all().map(toCheckpoint);
 }
 
-/** Whether a sync that covers the item, of its folder or of one above, has listed everything at least once. */
-export function isFullyListed(db: DatabaseSync, itemId: string): boolean {
-  return db.prepare(`
+export interface Coverage {
+  /** Whether one of the syncs that cover the item listed everything at least once. */
+  isComplete: boolean;
+  /** When the store was last brought up to date there; null when no sync covers the item. */
+  syncedAt: string | null;
+}
+
+/** What the syncs of the item's folder, or of those above, say about it. */
+export function coverageOf(db: DatabaseSync, itemId: string): Coverage {
+  const row = db.prepare(`
     WITH RECURSIVE up (id) AS (
       SELECT :itemId
       UNION
       SELECT items.parent_id FROM items JOIN up USING (id) WHERE items.parent_id IS NOT NULL
     )
-    SELECT 1 FROM checkpoints JOIN up ON up.id = checkpoints.folder_id WHERE is_listing = 0 LIMIT 1
-  `).get({ itemId }) !== undefined;
+    SELECT is_listing, updated_at FROM checkpoints JOIN up ON up.id = checkpoints.folder_id ORDER BY is_listing, updated_at DESC LIMIT 1
+  `).get({ itemId });
+  return { isComplete: row?.is_listing === 0, syncedAt: (row?.updated_at as string | undefined) ?? null };
+}
+
+/** The same for the whole drive: without a sync of it, the store has only some folders, as old as the oldest. */
+export function driveCoverage(db: DatabaseSync): Coverage {
+  const checkpoints = listCheckpoints(db);
+  const whole = checkpoints.find(({ path }) => path === '/');
+  if (whole) return { isComplete: !whole.isListing, syncedAt: whole.updatedAt };
+  return { isComplete: false, syncedAt: checkpoints.map(({ updatedAt }) => updatedAt).sort()[0] ?? null };
 }
 
 /** Caller owns the surrounding transaction. */

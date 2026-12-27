@@ -11,6 +11,7 @@ Run `onedrivecli --help` for the command list or `onedrivecli <command> --help` 
 | `--json` | Write one JSON result or error envelope to stdout. See [agent integration](agents.md#json-output). |
 | `--events` | Emit NDJSON events from `sync`. See the [event contract](events.md). Do not combine with `--json`. |
 | `--read-only` | Refuse commands that change local or remote data, with exit code `4`. Read-only commands remain available. |
+| `--no-fallback` | Fail with exit code `7` when OneDrive cannot be reached, instead of [answering from the local store](#when-onedrive-cannot-be-reached). |
 | `-h`, `--help` | Show help. |
 
 Other environment variables: `ONEDRIVECLI_SECRET_STORE` and `ONEDRIVECLI_CLIENT_ID` ([authentication](authentication.md)), and `ONEDRIVECLI_DEBUG=1`, which prints stack traces to stderr.
@@ -46,7 +47,19 @@ Removing or moving a shortcut acts on the shortcut, not on the shared folder.
 - Values are the ones of the last sync, and a field is null when OneDrive did not send it then. `webUrl` opens the same item, but may be written differently. `path` is also filled for items named as `id:DRIVE/ITEM`, and `ref` is always `id:ITEM`.
 - What is behind a shortcut to a shared folder is not synced: `ls` on it is `not_found`, and `tree` skips it with a warning.
 - Without a local store, or when the item is not in it, the error is `not_found` (`5`). An item created after the last sync is one of those: run `sync` again.
-- With `--json`, the envelope has `isPartial` next to `data`: true when the sync that covers the folder has not finished its full listing, so items may be missing. A warning also goes to stderr.
+- With `--json`, the envelope has two more fields next to `data`. `isPartial` is true when the sync that covers the folder has not finished its full listing, so items may be missing; a warning also goes to stderr. `syncedAt` is when that sync last stored something.
+
+### When OneDrive cannot be reached
+
+Without `--offline`, `ls`, `tree`, `stat`, `search` and `recent` answer from the local store when the network fails: no connection, DNS, timeout, or a connection refused or dropped. The whole answer then comes from the store, never a mix, and it says so:
+
+- A warning on stderr has the network error and the time of the last sync.
+- With `--json`, the envelope has `"fallback": "network"`, `isPartial` and `syncedAt` next to `data`. An answer from OneDrive has none of the three. For `search` and `recent` over the whole drive, `isPartial` is also true when only some folders were synced, and `syncedAt` is then the oldest of them.
+- `search` follows the rules of `search --offline`: words match the start of a word of the name. `recent` lists the last modified files, like `recent --offline`.
+
+Only a network failure does this. An error OneDrive answers with (login, permission, not found, throttling, `5xx`) stays an error. So does the network error (`7`) when there is no local store or the item is not in it; the message then says to run `sync`. Other commands, including `download`, have no fallback. `--no-fallback` turns it off.
+
+A connection that gets no reply only fails after its timeout, about 10 seconds to connect and up to 60 for an answer; `--offline` does not wait.
 
 ## Accounts and authentication
 

@@ -1,4 +1,4 @@
-import { CliError } from '../errors.ts';
+import { CliError, NetworkError } from '../errors.ts';
 
 // Personal Microsoft accounts only, through a public client that accepts device code sign-in (see docs/authentication.md).
 const AUTHORITY = 'https://login.microsoftonline.com/consumers/oauth2/v2.0';
@@ -100,14 +100,19 @@ export async function refreshAccessToken(refreshToken: string, { fetch, now, cli
 
 type OAuthBody = Record<string, unknown>;
 
+const REQUEST_TIMEOUT_MS = 60_000;
+
 async function post(fetch: typeof globalThis.fetch, path: string, form: Record<string, string>): Promise<{ status: number; body: OAuthBody }> {
   let response: Response;
   let text: string;
   try {
-    response = await fetch(AUTHORITY + path, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams(form).toString() });
-    text = await response.text();
+    response = await fetch(AUTHORITY + path, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams(form).toString(), signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) });
+    text = await response.text().catch((error: unknown) => {
+      if (response.ok) throw error;
+      return ''; // It did answer, with an error.
+    });
   } catch (error) {
-    throw new CliError('remote', 'Could not reach Microsoft sign-in (login.microsoftonline.com).', null, { cause: error });
+    throw new NetworkError('Could not reach Microsoft sign-in (login.microsoftonline.com).', error);
   }
   try {
     return { status: response.status, body: (text ? JSON.parse(text) : {}) as OAuthBody };

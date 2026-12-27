@@ -66,6 +66,8 @@ onedrivecli --events sync --follow    # one JSON line per change
 
 `sync` stores names, sizes, dates and links, never file contents. After the first run it asks OneDrive only for what changed. With `--offline`, `ls`, `tree`, `stat`, `search` and `recent` answer from that copy, without network or login.
 
+Without `--offline`, the same commands fall back to that copy when OneDrive cannot be reached, with a warning (`"fallback": "network"` in `--json`). [`--no-fallback`](docs/commands.md#when-onedrive-cannot-be-reached) turns this off.
+
 ## Local data and accounts
 
 Each account has its own directory and SQLite database at `~/.onedrivecli/accounts/<account>/onedrive.db` by default. File names are stored in plain text in that database. Use a separate account name for another OneDrive:

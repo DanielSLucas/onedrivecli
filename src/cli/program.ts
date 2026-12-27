@@ -141,6 +141,7 @@ function parse(command: Command, args: string[]) {
     json: values.json === true,
     events: values.events === true,
     readOnly: values['read-only'] === true,
+    noFallback: values['no-fallback'] === true,
   };
   const own = Object.fromEntries(Object.entries(values).filter(([key]) => key in commandOptions));
   return { help: values.help === true, options, values: own, positionals };
@@ -178,7 +179,7 @@ function commandHelp(command: Command): string {
       lines.push(`  ${description ? flag.padEnd(width) : flag}${description ? `  ${description}` : ''}`);
     }
   }
-  lines.push('', 'Global options: --account, --store, --json, --events, --read-only (see onedrivecli --help)');
+  lines.push('', 'Global options: --account, --store, --json, --events, --read-only, --no-fallback (see onedrivecli --help)');
   return lines.join('\n');
 }
 
@@ -199,4 +200,5 @@ const GLOBAL_HELP = `Global options:
   --json          Print the result as one JSON document: {"ok":true,"data":...}
   --events        Stream NDJSON events to stdout (continuous operations)
   --read-only     Refuse any command that changes local or remote data
+  --no-fallback   Fail when OneDrive cannot be reached, instead of answering ls, tree, stat, search and recent from the local store
   -h, --help      Show help`;

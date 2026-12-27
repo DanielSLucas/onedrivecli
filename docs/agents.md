@@ -64,4 +64,6 @@ onedrivecli --events sync --folder /Inbox --follow |
   done
 ```
 
-Queries with `--offline` read what the last `sync` stored: they need no network or login, and do not count against OneDrive's request limits. `ls`, `tree` and `stat` then add `isPartial` next to `data`; when it is true, a sync has not finished and items may be missing.
+Queries with `--offline` read what the last `sync` stored: they need no network or login, and do not count against OneDrive's request limits. `ls`, `tree` and `stat` then add `isPartial` and `syncedAt` next to `data`; when `isPartial` is true, a sync has not finished and items may be missing.
+
+Without `--offline`, those commands also answer from the store when OneDrive cannot be reached. Check for `"fallback": "network"` next to `data` before treating an answer as current, or pass `--no-fallback` to get exit code `7` instead. See [the details](commands.md#when-onedrive-cannot-be-reached).

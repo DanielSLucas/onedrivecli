@@ -1,8 +1,9 @@
+import type { DatabaseSync } from 'node:sqlite';
 import { locate } from '../../onedrive/items.ts';
 import type { DriveItem } from '../../models.ts';
 import type { Command } from '../command.ts';
 import { argument, TARGET_HELP } from '../input.ts';
-import { locateStored, OFFLINE_HELP, reportCoverage, toDriveItem, withStore } from '../offline.ts';
+import { answerOffline, answerOnline, locateStored, OFFLINE_HELP, toDriveItem } from '../offline.ts';
 import { renderItem } from '../output.ts';
 import { oneDriveClient } from '../session.ts';
 
@@ -17,12 +18,12 @@ const command: Command<DriveItem> = {
   mutates: false,
   async run(ctx, input) {
     const target = argument(input, 0, 'the item');
-    if (input.values.offline !== true) return (await locate(oneDriveClient(ctx), target)).item;
-    return withStore(ctx, (db) => {
+    const stored = (db: DatabaseSync) => {
       const item = locateStored(db, target);
-      reportCoverage(ctx, db, item);
-      return toDriveItem(item);
-    });
+      return { data: toDriveItem(item), scope: item };
+    };
+    if (input.values.offline === true) return answerOffline(ctx, stored);
+    return answerOnline(ctx, async () => (await locate(oneDriveClient(ctx), target)).item, stored);
   },
   render: renderItem,
 };

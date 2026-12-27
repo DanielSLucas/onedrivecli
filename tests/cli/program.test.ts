@@ -126,7 +126,7 @@ test('command help shows usage', async () => {
   const run = await runTestCli(['things', 'show', '--help'], { commands });
   assert.equal(run.code, 0);
   assert.match(run.stdout, /Usage: onedrivecli things show <name> \[--upper\]/);
-  assert.match(run.stdout, /Options:\n  --upper\n\nGlobal options: --account, --store, --json, --events, --read-only \(see onedrivecli --help\)/);
+  assert.match(run.stdout, /Options:\n  --upper\n\nGlobal options: --account, --store, --json, --events, --read-only, --no-fallback \(see onedrivecli --help\)/);
   assert.equal((run.stdout.match(/Global options:/g) ?? []).length, 1);
   assert.doesNotMatch(run.stdout, /--account NAME/);
 });
