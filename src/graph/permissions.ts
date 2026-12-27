@@ -99,7 +99,8 @@ function toPermission(raw: RawPermission | null): Permission {
   return {
     id: raw?.id ?? '',
     roles: raw?.roles ?? [],
-    link: raw?.link ? { type: raw.link.type ?? null, scope: raw.link.scope ?? null, webUrl: raw.link.webUrl ?? null } : null,
+    // The owner comes with a `link` too, the address of the item, without a type.
+    link: raw?.link?.type ? { type: raw.link.type ?? null, scope: raw.link.scope ?? null, webUrl: raw.link.webUrl ?? null } : null,
     grantedTo,
     hasPassword: raw?.hasPassword === true,
     expiresAt: expiry(raw?.expirationDateTime),

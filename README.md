@@ -89,8 +89,9 @@ See [using onedrivecli with agents](docs/agents.md) for safe access patterns.
 
 | Area | Current status |
 |---|---|
-| Device-code request | Validated live on 2026-12-26: Microsoft issues a code for the default client on personal accounts. |
-| Sign-in completion, token renewal and every OneDrive operation | Implemented from the Microsoft Graph documentation and covered by tests against a simulated drive. Pending live validation. |
+| Device-code sign-in and token renewal in later processes (DPAPI) | Validated live on 2026-12-27. |
+| Files: browse, transfer, resume, organize, recycle bin, versions, links, `sync --follow` | Validated live on 2026-12-27 on one personal account, inside a test folder. |
+| `permissions invite` and `update`, shortcuts to shared folders, expiring or password-protected links | Covered by tests against a simulated drive only. |
 | `recent` and `shared list` | Microsoft has deprecated both lists and announced that they stop returning data after November 2026. `recent --offline` and sharing links are the alternatives. |
 | CLI output contracts (`--json`, `--events`, `--read-only`) | Implemented and covered by local tests with synthetic data. |
 

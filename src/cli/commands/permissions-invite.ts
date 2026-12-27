@@ -1,5 +1,5 @@
 import { CliError } from '../../errors.ts';
-import { locate } from '../../graph/items.ts';
+import { locate, refuseRoot } from '../../graph/items.ts';
 import { invite, ROLES } from '../../graph/permissions.ts';
 import type { Permission } from '../../models.ts';
 import type { Command } from '../command.ts';
@@ -33,7 +33,9 @@ const command: Command<Permission[]> = {
     if (message && !notify) throw new CliError('usage', '--message goes in the email; remove it or --no-email.');
     const expiresAt = timestamp(input, 'expires');
     const client = graphClient(ctx);
-    const permissions = await invite(client, (await locate(client, target)).content, { emails, role, notify, ...(message ? { message } : {}), ...(expiresAt ? { expiresAt } : {}) });
+    const { item, content } = await locate(client, target);
+    refuseRoot(item);
+    const permissions = await invite(client, content, { emails, role, notify, ...(message ? { message } : {}), ...(expiresAt ? { expiresAt } : {}) });
     const failed = permissions.filter(({ error }) => error !== null).length;
     if (failed > 0) ctx.log(`${failed} invitation(s) had a problem; see the error field.`);
     return permissions;

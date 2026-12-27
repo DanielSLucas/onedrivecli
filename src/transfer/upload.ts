@@ -1,8 +1,9 @@
 import { open, stat, type FileHandle } from 'node:fs/promises';
+import { parse } from 'node:path';
 import { CliError } from '../errors.ts';
 import type { Destination } from '../graph/changes.ts';
 import { errorStatus, parseJson, type GraphClient } from '../graph/client.ts';
-import { childOf, childUrl, toItem, type RawItem } from '../graph/items.ts';
+import { childOf, childUrl, listChildren, toItem, type RawItem } from '../graph/items.ts';
 import type { DriveItem } from '../models.ts';
 import { localError } from '../runtime/local-files.ts';
 import { hashFile } from './hash.ts';
@@ -17,6 +18,8 @@ const FRAGMENT_TIMEOUT_MS = 5 * 60_000;
 const MAX_ATTEMPTS = 5;
 /** Times one command starts over because OneDrive lost the session. */
 const MAX_RESTARTS = 2;
+/** How far this clock and OneDrive's may disagree. */
+const CLOCK_SKEW_MS = 5 * 60_000;
 
 export interface UploadDeps {
   client: GraphClient;
@@ -83,9 +86,23 @@ async function uploadLarge(deps: UploadDeps, file: FileHandle, job: Job): Promis
   let session = await sessions.get(id);
   let offset = 0;
 
+  /** With `rename` OneDrive chose the name: look for `big 1.bin` and the like, created since this upload began. */
+  async function renamedCopy(): Promise<DriveItem | null> {
+    if (!session) return null;
+    const since = Date.parse(session.createdAt) - CLOCK_SKEW_MS;
+    const { base, ext } = parse(job.destination.name);
+    const stem = base.slice(0, base.length - ext.length).toLowerCase();
+    for await (const { item } of listChildren(client, job.destination.folder)) {
+      const name = item.name.toLowerCase();
+      if (!name.startsWith(stem) || !name.endsWith(ext.toLowerCase()) || Date.parse(item.createdAt ?? '') < since) continue;
+      if (/^( \(?\d+\)?)?$/.test(name.slice(stem.length, name.length - ext.length)) && (await isCopyOf(file, job.size, item))) return item;
+    }
+    return null;
+  }
+
   /** The file, when a lost session turns out to have finished: only its last answer went missing. */
   async function finished(): Promise<DriveItem | null> {
-    const existing = await existingChild(client, job.destination);
+    const existing = job.conflict === 'rename' ? await renamedCopy() : await existingChild(client, job.destination);
     if (!existing || !(await isCopyOf(file, job.size, existing))) return null;
     await sessions.delete(id);
     onProgress(job.size, job.size, false);

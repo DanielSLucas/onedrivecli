@@ -21,12 +21,13 @@ test('links and permissions: create, list, update, remove', async (t) => {
     assert.equal((await run('permissions', 'invite', '/a.txt', ...extra)).code, 2, extra.join(' '));
   }
 
-  assert.equal((await json('permissions', 'list', '/a.txt')).length, 3);
+  assert.equal((await json('permissions', 'list', '/a.txt')).length, 4, 'with the owner');
   assert.deepEqual((await json('permissions', 'update', '/a.txt', person.id, '--role', 'write')).roles, ['write']);
   assert.equal((await run('permissions', 'update', '/a.txt', person.id)).code, 2);
   assert.equal((await run('permissions', 'remove', '/a.txt', person.id)).code, 2);
   assert.deepEqual(await json('permissions', 'remove', '/a.txt', person.id, '--yes'), { removed: person.id });
-  assert.equal((await json('permissions', 'list', '/a.txt')).length, 2);
+  assert.equal((await json('permissions', 'list', '/a.txt')).length, 3);
+  assert.equal((await json('permissions', 'list', '/a.txt')).find(({ roles }: any) => roles.includes('owner')).link, null);
   assert.match((await run('permissions', 'list', '/a.txt')).stdout, /anyone with the link/);
 });
 

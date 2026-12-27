@@ -1,5 +1,5 @@
 import { CliError } from '../../errors.ts';
-import { locate } from '../../graph/items.ts';
+import { locate, refuseRoot } from '../../graph/items.ts';
 import { createLink, LINK_SCOPES, LINK_TYPES } from '../../graph/permissions.ts';
 import type { Permission } from '../../models.ts';
 import type { Command } from '../command.ts';
@@ -29,7 +29,9 @@ const command: Command<Permission> = {
     const password = variable === undefined ? undefined : ctx.env[variable];
     if (variable !== undefined && !password) throw new CliError('usage', `The environment variable ${variable} is empty or not set.`);
     const client = graphClient(ctx);
-    return createLink(client, (await locate(client, target)).content, { type, scope, ...(password ? { password } : {}), ...(expiresAt ? { expiresAt } : {}) });
+    const { item, content } = await locate(client, target);
+    refuseRoot(item);
+    return createLink(client, content, { type, scope, ...(password ? { password } : {}), ...(expiresAt ? { expiresAt } : {}) });
   },
   render: ({ link, id }) => `${link?.webUrl ?? '-'}\npermission  ${id}`,
 };

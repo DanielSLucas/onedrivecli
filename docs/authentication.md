@@ -42,6 +42,6 @@ A refresh token belongs to the client that obtained it: keep the variable set fo
 
 ## Links that carry their own authorization
 
-Uploads of large files, downloads and copy progress use temporary URLs on other hosts, which work without the token for whoever has them. The CLI never sends the token to those hosts, never prints these URLs and leaves them out of error messages. The URL of an interrupted upload is saved in `accounts/<account>/uploads/`, mode 600, until the upload finishes or expires.
+Uploads of large files, downloads and copy progress use temporary URLs on other hosts, which work without the token for whoever has them. The CLI never sends the token to those hosts, never prints these URLs and leaves them out of error messages. The URL of an interrupted upload is saved in `accounts/<account>/uploads/`, mode 600, until the upload finishes or is cancelled; OneDrive stops accepting it after a few days.
 
 Links returned by Graph for paging are followed only when they stay on `graph.microsoft.com`.

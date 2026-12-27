@@ -197,3 +197,21 @@ test('a file that changes during the upload is reported', async (t) => {
   };
   await assert.rejects(upload(), { code: 'usage', message: /changed during the upload/ });
 });
+
+test('a lost last answer with rename finds the renamed copy, not an older equal file', async (t) => {
+  const { drive, sessions, path, content } = setup(t);
+  drive.add('/big.bin', content.toString('latin1'));
+  let sent = 0;
+  const client = createGraphClient({
+    fetch: async (input, init) => {
+      const response = await drive.fetch(input, init);
+      if (init?.method === 'PUT' && ++sent === 2) throw new TypeError('socket closed');
+      return response;
+    },
+    session: { headers: async () => ({ authorization: 'Bearer test-access' }) },
+    sleep: async () => {},
+  });
+  drive.state.nodes.find(({ name }) => name === 'big.bin')!.created = '2020-01-01T00:00:00Z';
+  const item = await uploadFile({ client, sessions, now: () => new Date('2026-01-01T09:00:00Z'), fragmentSize: FRAGMENT, onProgress: () => {} }, path, { folder: { drive: '/me/drive', id: 'ROOT' }, name: 'big.bin' }, 'rename');
+  assert.deepEqual([item.name, drive.exists('/big 2.bin'), await sessions.list()], ['big 1.bin', false, []]);
+});

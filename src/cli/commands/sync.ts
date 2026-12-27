@@ -3,7 +3,7 @@ import { accountDir, databasePath } from '../../runtime/paths.ts';
 import { openDatabase } from '../../store/database.ts';
 import type { SyncEvent } from '../../sync/events.ts';
 import { acquireSyncLock } from '../../sync/lock.ts';
-import { runSync, runSyncFollow, type SyncResult } from '../../sync/runner.ts';
+import { emitSyncError, runSync, runSyncFollow, type SyncResult } from '../../sync/runner.ts';
 import type { Command } from '../command.ts';
 import { positiveInteger, text } from '../input.ts';
 import { graphClient, signedInAccount } from '../session.ts';
@@ -47,7 +47,10 @@ const command: Command<SyncResult> = {
         },
       });
       // Before touching the disk: a mistyped --account must not leave a directory behind.
-      await signedInAccount(ctx, client);
+      await signedInAccount(ctx, client).catch((error: unknown) => {
+        emitSyncError((event) => ctx.emit(event.type, event.data), error, true);
+        throw error;
+      });
       releaseLock = acquireSyncLock(accountDir(ctx.home, ctx.account));
       db = openDatabase(databasePath(ctx.home, ctx.account));
       const options = {

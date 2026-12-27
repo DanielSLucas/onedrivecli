@@ -16,6 +16,7 @@ interface Node {
   folder: boolean;
   content: string;
   modified: string;
+  created?: string;
   versions: string[];
   permissions: Record<string, unknown>[];
   deleted: boolean;
@@ -77,7 +78,7 @@ export function createFakeDrive(state: FakeState = newState(), { pageSize = 100 
     const parent = state.nodes.find(({ id }) => id === node.parentId);
     return {
       id: node.id, name: node.name, size: node.content.length, eTag: `"${node.id},${node.seq}"`,
-      createdDateTime: TIME, lastModifiedDateTime: node.modified, webUrl: `https://onedrive.example.com/${encodeURIComponent(node.id)}`,
+      createdDateTime: node.created ?? TIME, lastModifiedDateTime: node.modified, webUrl: `https://onedrive.example.com/${encodeURIComponent(node.id)}`,
       ...(node.folder ? { folder: { childCount: childrenOf(node.id).length } } : { file: { mimeType: 'text/plain', hashes: { quickXorHash: hashOf(node.content) } }, '@microsoft.graph.downloadUrl': `${TRANSFER}/dl/${node.id}?tempauth=secret` }),
       ...(node.parentId === null ? { root: {} } : { parentReference: { driveId: 'drive-1', id: parent!.id, ...(withPath ? { path: `/drive/root:${pathOf(parent!)}` } : {}) } }),
       ...(node.permissions.length ? { shared: { scope: 'users' } } : {}),
@@ -194,8 +195,8 @@ export function createFakeDrive(state: FakeState = newState(), { pageSize = 100 
       }
       case 'GET search': {
         const query = decodeURIComponent(/search\(q='(.*)'\)/.exec(action)![1]!).replaceAll("''", "'").toLowerCase();
-        const inside = (item: Node): boolean => item.parentId !== null && (item.parentId === node.id || inside(byId(item.parentId)!));
-        return page(url, live().filter((item) => inside(item) && item.name.toLowerCase().includes(query)).map((item) => describe(item)));
+        // As in personal OneDrive: the folder is ignored and the whole drive is searched.
+        return page(url, live().filter((item) => item.name.toLowerCase().includes(query)).map((item) => describe(item)));
       }
       case 'PATCH ': {
         const parentId = body.parentReference?.id ?? node.parentId;
@@ -243,7 +244,7 @@ export function createFakeDrive(state: FakeState = newState(), { pageSize = 100 
         touch(node);
         return ok(null, 204);
       }
-      case 'GET permissions': return page(url, node.permissions);
+      case 'GET permissions': return page(url, [...node.permissions, { id: 'owner', roles: ['owner'], link: { webUrl: 'https://1drv.example.com/item' }, grantedToV2: { user: { displayName: 'Alice Example' } } }]);
       case 'POST createLink': {
         const permission = { id: `perm${++state.seq}`, roles: [body.type === 'edit' ? 'write' : 'read'], link: { type: body.type, scope: body.scope, webUrl: `https://1drv.example.com/${node.id}` }, hasPassword: body.password !== undefined, ...(body.expirationDateTime ? { expirationDateTime: body.expirationDateTime } : {}) };
         node.permissions.push(permission);

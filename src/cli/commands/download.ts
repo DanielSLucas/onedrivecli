@@ -1,4 +1,4 @@
-import { basename, join } from 'node:path';
+import { basename, join, resolve } from 'node:path';
 import { CliError } from '../../errors.ts';
 import { isFolder, listChildren, locate, refUrl, type Located } from '../../graph/items.ts';
 import { downloadFile, localTarget, makeDirectory, safeName, type SavedFile } from '../../transfer/download.ts';
@@ -13,7 +13,7 @@ const command: Command<SavedFile[]> = {
   arguments: `<item>  ${TARGET_HELP}`,
   options: { out: { type: 'string' }, recursive: { type: 'boolean', short: 'r' }, force: { type: 'boolean' } },
   optionHelp: {
-    out: { valueName: 'PATH', description: 'Local file or directory; defaults to the item name in the current directory.' },
+    out: { valueName: 'PATH', description: 'Local file or directory; defaults to the item name in the current directory. A folder is saved inside it.' },
     recursive: { description: 'Download a folder and everything in it.' },
     force: { description: 'Replace local files that already exist.' },
   },
@@ -39,7 +39,9 @@ const command: Command<SavedFile[]> = {
         ctx.log(`Downloaded ${path}`);
       }
     }
-    await visit(start, localTarget(out, start.item.path === '/' ? 'OneDrive' : start.item.name));
+    const name = start.item.path === '/' ? 'OneDrive' : start.item.name;
+    // A folder always goes inside --out, so that repeating the command means the same place.
+    await visit(start, isFolder(start.item) ? join(resolve(out ?? '.'), safeName(name)) : localTarget(out, name));
     return saved;
   },
 };

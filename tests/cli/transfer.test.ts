@@ -49,9 +49,9 @@ test('directories upload and download recursively, merging folders and skipping 
 
   assert.equal((await run('download', '/dir')).code, 2);
   const out = join(home, 'out');
-  assert.deepEqual((await json('download', '/dir', '--recursive', '--out', out)).map((file: any) => [file.path, file.bytes]), [[join(out, 'kept.txt'), 4], [join(out, 'sub', 'x.txt'), 1]]);
-  assert.ok(existsSync(join(out, 'sub', 'empty')));
-  assert.equal(readFileSync(join(out, 'sub', 'x.txt'), 'utf8'), 'x');
+  assert.deepEqual((await json('download', '/dir', '--recursive', '--out', out)).map((file: any) => [file.path, file.bytes]), [[join(out, 'dir', 'kept.txt'), 4], [join(out, 'dir', 'sub', 'x.txt'), 1]]);
+  assert.ok(existsSync(join(out, 'dir', 'sub', 'empty')));
+  assert.equal(readFileSync(join(out, 'dir', 'sub', 'x.txt'), 'utf8'), 'x');
 });
 
 test('download saves into a directory or as a file, and needs --force to replace', async (t) => {

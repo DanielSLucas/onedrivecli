@@ -4,7 +4,7 @@ import { CliError } from '../../errors.ts';
 import { ensureFolder, requireFolder, resolveDestination, type Destination } from '../../graph/changes.ts';
 import { listChildren } from '../../graph/items.ts';
 import type { DriveItem } from '../../models.ts';
-import { CONFLICT_CHOICES, createSessionStore } from '../../transfer/sessions.ts';
+import { CONFLICT_CHOICES, createSessionStore, sessionId } from '../../transfer/sessions.ts';
 import { hasSameContent, localKind, uploadFile } from '../../transfer/upload.ts';
 import type { Command } from '../command.ts';
 import { argument, choice } from '../input.ts';
@@ -48,8 +48,10 @@ const command: Command<DriveItem[]> = {
         if (entry.isDirectory()) await sendDirectory(join(path, entry.name), child);
         else if (entry.isFile()) {
           const existing = present.get(entry.name.toLowerCase());
-          if (existing && (await hasSameContent(join(path, entry.name), existing))) ctx.log(`Skipped ${entry.name}: already there.`);
-          else await send(join(path, entry.name), child);
+          if (existing && (await hasSameContent(join(path, entry.name), existing))) {
+            await sessions.delete(sessionId(join(path, entry.name), child, conflict)); // Left when only the last answer was lost.
+            ctx.log(`Skipped ${entry.name}: already there.`);
+          } else await send(join(path, entry.name), child);
         }
         else ctx.log(`Skipped ${join(path, entry.name)}: not a regular file.`);
       }

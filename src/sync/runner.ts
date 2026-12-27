@@ -96,7 +96,7 @@ async function runSyncPass({ db, client, folder: target, now, log, emit, signal 
   const { item, ref } = await locate(client, target).catch(async (error: unknown) => {
     if (errorStatus(error) !== 404) throw error;
     report(await settleReplacedFolders(db, client, target, null, now()));
-    throw new CliError('not_found', `The folder "${target}" is no longer in OneDrive.`, { status: 404 });
+    throw new CliError('not_found', `The folder "${result.folder}" is no longer in OneDrive.`, { status: 404 });
   });
   if (!isFolder(item) || item.remote || ref.drive !== MY_DRIVE || item.path === null) throw new CliError('usage', 'Only a folder of your own OneDrive can be synced.');
   const { path } = item;
@@ -219,7 +219,7 @@ function requireSameDrive(db: DatabaseSync, driveId: string): void {
   if (other) throw new CliError('usage', 'The local data belongs to another OneDrive. Use a different --account for this login.');
 }
 
-function emitSyncError(emit: SyncOptions['emit'], error: unknown, fatal: boolean): void {
+export function emitSyncError(emit: SyncOptions['emit'], error: unknown, fatal: boolean): void {
   const known = error instanceof CliError;
   emit?.({ type: 'sync.error', data: { code: known ? error.code : 'internal', message: known ? error.message : 'An unexpected error occurred.', fatal } });
 }

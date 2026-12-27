@@ -37,7 +37,8 @@ const command: Command<DriveItem[]> = {
       }
     }
     const client = graphClient(ctx);
-    return take(searchItems(client, folder === undefined ? null : (await locate(client, folder)).content, query), limit);
+    if (folder === undefined) return take(searchItems(client, null, query), limit);
+    return take(searchItems(client, (await locate(client, folder)).content, query), limit);
   },
   render: renderItemPaths,
 };

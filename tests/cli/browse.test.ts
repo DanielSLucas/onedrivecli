@@ -58,7 +58,9 @@ test('search quotes the query and can stay inside a folder', async (t) => {
   drive.add("/b/it's.txt");
   assert.deepEqual(names(await json('search', "it's")), ["it's 50% & done.txt", "it's.txt"]);
   assert.deepEqual(names(await json('search', "it's 50% &")), ["it's 50% & done.txt"]);
-  assert.deepEqual(names(await json('search', "it's", '--in', '/b')), ["it's.txt"]);
+  const inB = drive.add('/b/');
+  for (const folder of ['/b', '/B/', `id:${inB}`, `id:drive-1/${inB}`, `https://1drv.example.com/${inB}`]) assert.deepEqual(names(await json('search', "it's", '--in', folder)), ["it's.txt"], folder);
+  assert.equal((await json('search', "it's", '--in', '/')).length, 2);
   assert.match((await run('search', "it's", '--limit', '1')).stdout, /\/a\/it's 50% & done\.txt/);
   assert.equal((await run('search', ' ')).code, 2);
   assert.equal((await run('search', 'x', '--limit', 'many')).code, 2);

@@ -34,6 +34,7 @@ Items in JSON output:
 | `createdAt`, `modifiedAt` | ISO 8601 UTC. |
 | `webUrl`, `eTag`, `isShared` | |
 | `remote` | For a shortcut to a shared item, where it really is: `{ driveId, id }`; otherwise null. |
+| `deletedAt` | Only with `--offline`; always null in results. |
 
 Removing or moving a shortcut acts on the shortcut, not on the shared folder.
 
@@ -144,7 +145,7 @@ Removing or moving a shortcut acts on the shortcut, not on the shared folder.
 ### `search`
 
 - **Usage:** `onedrivecli search <query> [--in FOLDER] [--limit 50] [--offline]`
-- **Options:** `--in` stays inside a folder. `--offline` searches names in the local store: every word must match the start of a word of the name, ignoring case and accents; `--in` then takes a path or id.
+- **Options:** `--in` stays inside a folder; OneDrive searches the whole drive and the CLI keeps what is in it. `--offline` searches names in the local store: every word must match the start of a word of the name, ignoring case and accents; `--in` then takes a path or id.
 - **Example:** `onedrivecli search "quarterly report" --in /Documents`
 - **Output:** a list of items, best match first.
 - **Changes:** No. OneDrive searches names, metadata and contents, and can take a while to notice new files.
@@ -173,7 +174,7 @@ Removing or moving a shortcut acts on the shortcut, not on the shared folder.
 ### `download`
 
 - **Usage:** `onedrivecli download <item> [--out PATH] [--recursive] [--force]`
-- **Options:** `--out` is a file or an existing directory; the current directory by default. `--recursive` downloads a folder. `--force` replaces local files.
+- **Options:** `--out` is a file or an existing directory; the current directory by default. `--recursive` downloads a folder, always into a directory with its name inside `--out`. `--force` replaces local files.
 - **Example:** `onedrivecli download /Documents/report.pdf --out ./report.pdf`
 - **Output:** `[{ path, bytes }]`, one per file. OneNote notebooks are skipped with a warning.
 - **Changes:** Yes, local files; blocked by `--read-only`. A file appears under its name only once complete.
@@ -182,7 +183,7 @@ Removing or moving a shortcut acts on the shortcut, not on the shared folder.
 ### `upload`
 
 - **Usage:** `onedrivecli upload <local> <destination> [--conflict fail|rename|replace] [--recursive]`
-- **Options:** The destination is an existing folder or the new path of the file. `--conflict` decides what happens when the name is taken; `replace` keeps the old content as a version. `--recursive` uploads a directory, under its own name, into an existing folder; it merges with folders that exist and skips files already there with the same content, so repeating it continues where it stopped.
+- **Options:** The destination is an existing folder or the new path of the file. `--conflict` decides what happens when the name is taken; `replace` keeps the old content as a version. `--recursive` uploads a directory, under its own name, into an existing folder; it merges with folders that exist and skips files already there with the same content, so repeating it continues where it stopped (with `rename`, a file whose name was taken is uploaded again).
 - **Example:** `onedrivecli upload ./video.mp4 /Videos/`
 - **Output:** the uploaded items.
 - **Changes:** Yes, remote; blocked by `--read-only`. Files over 4 MiB go in parts: when interrupted, the same command resumes if the local file did not change.

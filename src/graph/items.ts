@@ -105,7 +105,7 @@ export async function locateFile(client: GraphClient, target: string): Promise<L
 }
 
 export function refuseRoot({ path }: DriveItem): void {
-  if (path === '/') throw new CliError('usage', 'The root folder cannot be moved, copied or removed.');
+  if (path === '/') throw new CliError('usage', 'The root folder cannot be moved, copied, removed or shared.');
 }
 
 export function located(raw: RawItem, drive: string): Located {
@@ -132,8 +132,20 @@ export async function* listChildren(client: GraphClient, folder: ItemRef): Async
 
 /** Items under `folder` whose name, metadata or content match, best match first. */
 export async function* searchItems(client: GraphClient, folder: ItemRef | null, query: string): AsyncGenerator<DriveItem> {
-  const scope = folder ? refUrl(folder) : `${MY_DRIVE}/root`;
-  yield* listItems(client, `${scope}/search(q='${encodeURIComponent(query.replaceAll("'", "''"))}')`, folder?.drive ?? MY_DRIVE);
+  const search = `search(q='${encodeURIComponent(query.replaceAll("'", "''"))}')`;
+  if (!folder) return yield* listItems(client, `${MY_DRIVE}/root/${search}`, MY_DRIVE);
+  // Personal OneDrive searches the whole drive even when asked for one folder, so the result is filtered by path.
+  const raw = await client.json<RawItem>(refUrl(folder));
+  const path = raw.root ? '' : itemPath(raw);
+  if (path === null) throw new CliError('remote', 'OneDrive did not say where the folder is, so the search cannot be limited to it.');
+  const prefix = comparable(`${path}/`);
+  for await (const page of client.pages<RawItem>(`${refUrl(folder)}/${search}`)) {
+    for (const found of page.items) if (comparable(itemPath(found) ?? '').startsWith(prefix)) yield toItem(found, folder.drive);
+  }
+}
+
+function comparable(path: string): string {
+  return path.normalize('NFC').toLowerCase();
 }
 
 /** Every item of a collection endpoint such as `/me/drive/recent`. `drive` is null when it mixes drives. */
